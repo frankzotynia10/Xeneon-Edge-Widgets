@@ -219,12 +219,16 @@ public static class DeckKeys {
   }
 
   public static void Combo(int[] vks) {
-    List<INPUT> down = new List<INPUT>(), up = new List<INPUT>();
+    List<INPUT> down = new List<INPUT>(), mods = new List<INPUT>();
     foreach (int vk in vks) down.Add(Key(vk, false));
-    for (int i = vks.Length - 1; i >= 0; i--) up.Add(Key(vks[i], true));
+    for (int i = vks.Length - 2; i >= 0; i--) mods.Add(Key(vks[i], true));
     Send(down);
     Thread.Sleep(30);   // some games miss a key that goes down and up in the same frame
-    Send(up);
+    // Let go of the key first and the modifiers a moment later. Games read the modifiers when they handle the
+    // key-up, so in one batch the release looks like a plain key, and bindings that fire on release (WoW
+    // BindPad macros, "CLICK" binds) never ran.
+    Send(new List<INPUT> { Key(vks[vks.Length - 1], true) });
+    if (mods.Count > 0) { Thread.Sleep(30); Send(mods); }
   }
 
   public static void Text(string s) {

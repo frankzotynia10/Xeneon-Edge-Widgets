@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144" width="144" height="144">
+<defs>
+<linearGradient id="k62bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2c33"/><stop offset="1" stop-color="#121317"/></linearGradient>
+<linearGradient id="k62sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="k62glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+<filter id="k62soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+<clipPath id="k62clip"><rect width="144" height="144" rx="22"/></clipPath>
+<linearGradient id="k62front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffacd6"/><stop offset=".55" stop-color="#f2479f"/></linearGradient>
+</defs>
+<g clip-path="url(#k62clip)">
+<rect width="144" height="144" fill="url(#k62bg)"/>
+<circle cx="72" cy="58" r="30" fill="#f2479f" opacity="0.4" filter="url(#k62glow)"/>
+<path d="M30 34 a7 7 0 0 1 7 -7 H58 l10 10 H107 a7 7 0 0 1 7 7 V82 a7 7 0 0 1 -7 7 H37 a7 7 0 0 1 -7 -7 Z" fill="#9f1d62"/>
+<rect x="38" y="42" width="68" height="30" rx="3" fill="#ffffff" opacity=".85"/>
+<rect x="30" y="49" width="84" height="42" rx="7" fill="url(#k62front)"/>
+<rect width="144" height="144" fill="url(#k62sh)"/>
+</g>
+</svg>

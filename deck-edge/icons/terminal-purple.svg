@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144" width="144" height="144">
+<defs>
+<linearGradient id="k61bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2c33"/><stop offset="1" stop-color="#121317"/></linearGradient>
+<linearGradient id="k61sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="k61glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+<filter id="k61soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+<clipPath id="k61clip"><rect width="144" height="144" rx="22"/></clipPath>
+
+</defs>
+<g clip-path="url(#k61clip)">
+<rect width="144" height="144" fill="url(#k61bg)"/>
+<circle cx="72" cy="58" r="30" fill="#a545ee" opacity="0.4" filter="url(#k61glow)"/>
+<rect x="28" y="26" width="88" height="66" rx="9" fill="#0b0d12" stroke="#a545ee" stroke-width="4"/>
+<path d="M28 42 V35 a9 9 0 0 1 9 -9 H107 a9 9 0 0 1 9 9 V42 Z" fill="#a545ee"/>
+<circle cx="40" cy="34" r="3" fill="#0b0d12" opacity=".55"/><circle cx="50" cy="34" r="3" fill="#0b0d12" opacity=".55"/><circle cx="60" cy="34" r="3" fill="#0b0d12" opacity=".55"/>
+<path d="M44 54 L56 65 L44 76 M64 77 H84" fill="none" stroke="#dba6ff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect width="144" height="144" fill="url(#k61sh)"/>
+</g>
+</svg>

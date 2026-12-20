@@ -226,6 +226,32 @@ scene('arctic-aurora', ['#04121f', '#06283a', '#0a4c55'], `${stars([[20, 18], [1
 <path d="M-10 84 C30 60 56 92 86 62 S130 54 154 70" fill="none" stroke="#2ee6ff" stroke-width="9" stroke-linecap="round" opacity=".55" filter="url(#IDsoft)"/>
 <path d="M0 110 L30 92 L52 104 L80 84 L108 100 L144 88 V144 H0 Z" fill="#06121c"/>`);
 
+// Folders and terminals, one of each per color -----------------------------------------
+// name: [light, main, dark]
+const COLORS = {
+  red: ['#ff8f8a', '#f0443e', '#a81f22'], orange: ['#ffbe7a', '#ff8a1f', '#b85207'], yellow: ['#ffec8a', '#f7c81e', '#b08400'],
+  green: ['#93eb9f', '#38c252', '#17782c'], teal: ['#82f0dc', '#1cc0a4', '#0a7565'], cyan: ['#95e9ff', '#22b8e6', '#0a708f'],
+  blue: ['#94bcff', '#3578f6', '#1746a8'], indigo: ['#b0aaff', '#6357ee', '#352aa3'], purple: ['#dba6ff', '#a545ee', '#65209c'],
+  pink: ['#ffacd6', '#f2479f', '#9f1d62'], white: ['#ffffff', '#dde2ea', '#969eab'], gray: ['#b5bbc6', '#78808f', '#444b57'],
+};
+// Back with its tab, a sheet of paper, then the front. mark is drawn on the front.
+const folder = ([light, main, dark], mark = '') => `${glow(main, 30, 72, 58, .4)}
+<path d="M30 34 a7 7 0 0 1 7 -7 H58 l10 10 H107 a7 7 0 0 1 7 7 V82 a7 7 0 0 1 -7 7 H37 a7 7 0 0 1 -7 -7 Z" fill="${dark}"/>
+<rect x="38" y="42" width="68" height="30" rx="3" fill="#ffffff" opacity=".85"/>
+<rect x="30" y="49" width="84" height="42" rx="7" fill="url(#IDfront)"/>${mark}`;
+const folderDefs = ([light, main]) => `<linearGradient id="#IDfront" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${light}"/><stop offset=".55" stop-color="${main}"/></linearGradient>`;
+const PROMPT = `<path d="M54 60 L64 70 L54 80 M71 80 H89" fill="none" stroke="#0d1016" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`;
+const terminal = ([light, main]) => `${glow(main, 30, 72, 58, .4)}
+<rect x="28" y="26" width="88" height="66" rx="9" fill="#0b0d12" stroke="${main}" stroke-width="4"/>
+<path d="M28 42 V35 a9 9 0 0 1 9 -9 H107 a9 9 0 0 1 9 9 V42 Z" fill="${main}"/>
+${[40, 50, 60].map(x => `<circle cx="${x}" cy="34" r="3" fill="#0b0d12" opacity=".55"/>`).join('')}
+<path d="M44 54 L56 65 L44 76 M64 77 H84" ${S(light, 6)}/>`;
+for (const [name, c] of Object.entries(COLORS)) {
+  add('folder-' + name, key(DARK, folder(c), folderDefs(c)));
+  add('terminal-' + name, key(DARK, terminal(c)));
+}
+add('folder-ssh', key(DARK, folder(COLORS.green, PROMPT), folderDefs(COLORS.green)));
+
 // Write ---------------------------------------------------------------------------
 for (const [name, svg] of Object.entries(icons)) fs.writeFileSync(path.join(__dirname, name + '.svg'), svg);
 console.log(`wrote ${Object.keys(icons).length} icons`);

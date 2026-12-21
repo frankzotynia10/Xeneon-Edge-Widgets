@@ -50,8 +50,8 @@ function readTitle(s) {
     if (t) { const v = oneLine(JSON.parse(t), 80); if (v !== s.title) { s.title = v; return true; } }
   } catch { /* gone or unreadable */ }
 }
-// An unwrapped Claude Code 2.0 envelope (from an older hook.js) says nothing useful.
-const promptText = p => /^\s*<wake[\s>]/.test(String(p || '')) ? '' : p;
+// A wrapped Claude Code 2.0 prompt (from an older hook.js) says nothing useful.
+const promptText = p => /^\s*(@"|<[a-z])/i.test(String(p || '')) ? '' : p;
 const oneLine = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
 function onEvent(e) {
@@ -70,7 +70,8 @@ function onEvent(e) {
     case 'SessionStart': if (s.state !== 'working') set('idle'); break;
     case 'UserPromptSubmit':
       // The first prompt names the session; later ones are shown while it works on them.
-      if (!s.task) s.task = oneLine(promptText(e.prompt), 90);
+      // Claude Code's own messages (a background task finished) show while it works but don't name the session.
+      if (!s.task && !e.prompt_auto) s.task = oneLine(promptText(e.prompt), 90);
       set('working', oneLine(promptText(e.prompt), 90));
       break;
     case 'Notification': {

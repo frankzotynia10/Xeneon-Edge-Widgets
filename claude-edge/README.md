@@ -10,7 +10,7 @@ Your Claude Code sessions at a glance, so you can see from the Edge when one nee
 | **Idle** (gray) | The session is open but hasn't been given anything yet. |
 
 - **Each row:** the session's title (the one the Claude app shows, read from its transcript), then the project folder (worktrees show as `repo · worktree`) and what it's on, and how long it's been in that state. A session with no title yet shows the folder and the first thing you asked.
-- **Code 2.0 sessions:** messages that arrive wrapped in a `<wake …>` envelope (channels, threads) show as just the text you wrote, or "📎 1 attachment".
+- **Code 2.0 sessions:** messages that arrive wrapped in a `<wake …>` envelope (channels, threads), with or without uploaded `@"…\uploads\…"` files in front, show as just the text you wrote, or "📎 1 attachment". A `<task-notification>` (a background task finished) shows its one-line summary while the session works, and never becomes the session's name.
 - **Order:** sessions that need you come first.
 - **Sizes:** S shows 2 sessions, M about 6, and full width shows them in three columns. Anything that doesn't fit becomes "+N more".
 - **Setting:** turn off "Show what each session is doing" to hide the prompt line.

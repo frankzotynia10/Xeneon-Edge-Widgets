@@ -23,7 +23,7 @@ function log(...args) {
   } catch { /* ignore */ }
 }
 
-// id -> { id, project, branch, state: 'idle'|'working'|'waiting'|'done', since, seen, task, message, transcript }
+// id -> { id, project, title, state: 'idle'|'working'|'waiting'|'done', since, seen, task, message, transcript }
 const sessions = new Map();
 
 // "C:\dev\app\.claude\worktrees\fix-login" -> "app · fix-login"
@@ -33,6 +33,25 @@ function projectName(cwd) {
   if (wt > 1 && parts[wt - 1] === '.claude' && parts[wt + 1]) return `${parts[wt - 2]} · ${parts[wt + 1]}`;
   return parts[parts.length - 1] || 'Claude';
 }
+// The session's name as the app shows it: a title you gave it, else the one Claude Code wrote.
+// Both are lines in the transcript, so only its tail is read, and only when the file changed.
+function readTitle(s) {
+  if (!s.transcript) return;
+  try {
+    const st = fs.statSync(s.transcript);
+    if (st.mtimeMs === s.titleChecked) return;
+    s.titleChecked = st.mtimeMs;
+    const len = Math.min(st.size, 512 * 1024), buf = Buffer.alloc(len);
+    const fd = fs.openSync(s.transcript, 'r');
+    try { fs.readSync(fd, buf, 0, len, st.size - len); } finally { fs.closeSync(fd); }
+    const tail = buf.toString('utf8');
+    const last = re => { let m, v; while ((m = re.exec(tail))) v = m[1]; return v; };
+    const t = last(/"type":"custom-title","customTitle":("(?:[^"\\]|\\.)*")/g) || last(/"type":"ai-title","aiTitle":("(?:[^"\\]|\\.)*")/g);
+    if (t) { const v = oneLine(JSON.parse(t), 80); if (v !== s.title) { s.title = v; return true; } }
+  } catch { /* gone or unreadable */ }
+}
+// An unwrapped Claude Code 2.0 envelope (from an older hook.js) says nothing useful.
+const promptText = p => /^\s*<wake[\s>]/.test(String(p || '')) ? '' : p;
 const oneLine = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
 function onEvent(e) {
@@ -51,8 +70,8 @@ function onEvent(e) {
     case 'SessionStart': if (s.state !== 'working') set('idle'); break;
     case 'UserPromptSubmit':
       // The first prompt names the session; later ones are shown while it works on them.
-      if (!s.task) s.task = oneLine(e.prompt, 90);
-      set('working', oneLine(e.prompt, 90));
+      if (!s.task) s.task = oneLine(promptText(e.prompt), 90);
+      set('working', oneLine(promptText(e.prompt), 90));
       break;
     case 'Notification': {
       const msg = oneLine(e.message, 90);
@@ -64,6 +83,7 @@ function onEvent(e) {
     case 'Stop': set('done'); break;
     default: return false;
   }
+  readTitle(s);
   return true;
 }
 
@@ -72,6 +92,7 @@ function checkWaiting() {
   let changed = false;
   for (const s of sessions.values()) {
     if (Date.now() - s.seen > FORGET_AFTER) { sessions.delete(s.id); changed = true; continue; }
+    if (readTitle(s)) changed = true;
     if (s.state !== 'waiting' || !s.transcript) continue;
     try {
       if (fs.statSync(s.transcript).mtimeMs > s.since + 1500) { s.state = 'working'; s.since = Date.now(); s.message = ''; changed = true; }
@@ -86,7 +107,7 @@ function snapshot() {
   const order = { waiting: 0, working: 1, done: 2, idle: 3 };
   const list = [...sessions.values()]
     .sort((a, b) => order[a.state] - order[b.state] || b.since - a.since)
-    .map(({ id, project, state, since, task, message }) => ({ id: id.slice(0, 8), project: project || 'Claude', state, since, task, message }));
+    .map(({ id, project, title, state, since, task, message }) => ({ id: id.slice(0, 8), project: project || 'Claude', title: title || '', state, since, task, message }));
   return JSON.stringify({ now: Date.now(), sessions: list });
 }
 function broadcast() { const d = `data: ${snapshot()}\n\n`; for (const res of clients) res.write(d); }

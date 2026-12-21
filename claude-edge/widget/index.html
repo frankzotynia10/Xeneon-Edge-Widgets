@@ -117,9 +117,12 @@ function draw() {
   const now = Date.now() + skew;
   let html = '';
   for (const s of sessions.slice(0, fit)) {
-    const sub = s.state === 'waiting' ? s.message : (s.state === 'working' && s.message ? s.message : s.task);
+    // Named sessions lead with their title (the one the app shows) and put the folder underneath.
+    const what = s.state === 'waiting' ? s.message : (s.state === 'working' && s.message ? s.message : (s.title ? '' : s.task));
+    const head = s.title || s.project;
+    const sub = s.title ? [s.project, what].filter(Boolean).join(' · ') : what;
     html += `<div class="s ${s.state}"><div class="ind">${ICON[s.state] || ICON.idle}</div>
-      <div class="txt"><div class="proj">${esc(s.project)}</div><div class="task">${esc(sub || '')}</div></div>
+      <div class="txt"><div class="proj">${esc(head)}</div><div class="task">${esc(sub || '')}</div></div>
       <div class="st"><div class="lbl">${LABEL[s.state] || s.state}</div><div class="age">${age(now - s.since)}</div></div></div>`;
   }
   if (sessions.length > fit) html += `<div class="more">+${sessions.length - fit} more</div>`;

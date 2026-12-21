@@ -9,10 +9,13 @@ const HOSTED = require.main !== module;
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const os = require('os');
 
 const PORT = 6795;
 const LOG_PATH = path.join(__dirname, 'helper.log');
 const FORGET_AFTER = 12 * 3600e3;   // a session we haven't heard from in 12 hours is gone
+// Sessions from another Windows user on this PC (Claude started with "Run as") get that user's name as a label.
+const ME = (() => { try { return os.userInfo().username.toLowerCase(); } catch { return ''; } })();
 
 function log(...args) {
   const line = `[${new Date().toISOString()}] ${args.join(' ')}`;
@@ -23,7 +26,7 @@ function log(...args) {
   } catch { /* ignore */ }
 }
 
-// id -> { id, project, title, state: 'idle'|'working'|'waiting'|'done', since, seen, task, message, transcript }
+// id -> { id, project, title, account, state: 'idle'|'working'|'waiting'|'done', since, seen, task, message, transcript }
 const sessions = new Map();
 
 // "C:\dev\app\.claude\worktrees\fix-login" -> "app · fix-login"
@@ -64,6 +67,7 @@ function onEvent(e) {
   if (!s) { s = { id, state: 'idle', since: now, task: '', message: '' }; sessions.set(id, s); }
   s.seen = now;
   if (e.cwd) s.project = projectName(e.cwd);
+  if (typeof e.user === 'string' && e.user) s.account = e.user.toLowerCase() === ME ? '' : oneLine(e.user, 24);
   if (typeof e.transcript_path === 'string') s.transcript = e.transcript_path;
   const set = (state, message = '') => { if (s.state !== state) s.since = now; s.state = state; s.message = message; };
   switch (ev) {
@@ -108,7 +112,7 @@ function snapshot() {
   const order = { waiting: 0, working: 1, done: 2, idle: 3 };
   const list = [...sessions.values()]
     .sort((a, b) => order[a.state] - order[b.state] || b.since - a.since)
-    .map(({ id, project, title, state, since, task, message }) => ({ id: id.slice(0, 8), project: project || 'Claude', title: title || '', state, since, task, message }));
+    .map(({ id, project, title, account, state, since, task, message }) => ({ id: id.slice(0, 8), project: project || 'Claude', title: title || '', account: account || '', state, since, task, message }));
   return JSON.stringify({ now: Date.now(), sessions: list });
 }
 function broadcast() { const d = `data: ${snapshot()}\n\n`; for (const res of clients) res.write(d); }

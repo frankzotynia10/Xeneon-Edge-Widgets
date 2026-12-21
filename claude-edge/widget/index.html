@@ -35,6 +35,8 @@
   .s .ind svg { width: 54px; height: 54px; }
   .s .txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .s .proj { font-size: 28px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s .acct { display: inline-block; vertical-align: 4px; margin-right: 10px; padding: 1px 10px; border-radius: 8px;
+    font-size: 17px; font-weight: 800; color: #c9b8ff; background: rgba(150, 120, 255, .18); }
   .s .task { font-size: 20px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .s .st { text-align: right; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
   .s .lbl { font-size: 22px; font-weight: 800; white-space: nowrap; }
@@ -122,7 +124,7 @@ function draw() {
     const head = s.title || s.project;
     const sub = s.title ? [s.project, what].filter(Boolean).join(' · ') : what;
     html += `<div class="s ${s.state}"><div class="ind">${ICON[s.state] || ICON.idle}</div>
-      <div class="txt"><div class="proj">${esc(head)}</div><div class="task">${esc(sub || '')}</div></div>
+      <div class="txt"><div class="proj">${s.account ? `<span class="acct">${esc(s.account)}</span>` : ''}${esc(head)}</div><div class="task">${esc(sub || '')}</div></div>
       <div class="st"><div class="lbl">${LABEL[s.state] || s.state}</div><div class="age">${age(now - s.since)}</div></div></div>`;
   }
   if (sessions.length > fit) html += `<div class="more">+${sessions.length - fit} more</div>`;

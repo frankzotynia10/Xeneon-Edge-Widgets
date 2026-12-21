@@ -3,6 +3,7 @@
 // It never blocks or fails Claude: no output, always exits 0, and gives up after a second.
 'use strict';
 const http = require('http');
+const os = require('os');
 
 const decode = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 const squash = t => t.replace(/\s+/g, ' ').trim();
@@ -45,6 +46,7 @@ process.stdin.on('end', () => {
     session_id: e.session_id, hook_event_name: e.hook_event_name, cwd: e.cwd, transcript_path: e.transcript_path,
     prompt: pr ? pr.text.slice(0, 200) : undefined, prompt_auto: pr && pr.auto || undefined,
     message: e.message, notification_type: e.notification_type,
+    user: (() => { try { return os.userInfo().username; } catch { return undefined; } })(),
   });
   const req = http.request({ host: '127.0.0.1', port: 6795, path: '/event', method: 'POST', timeout: 1000,
     headers: { 'content-type': 'application/json', 'x-claude-edge': '1', 'content-length': Buffer.byteLength(body) } });

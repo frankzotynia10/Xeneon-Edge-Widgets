@@ -3,13 +3,31 @@
 // already have. Safe to run twice. A copy of the old file is kept as settings.json.bak.
 //   node claude-edge\install-hooks.js            add
 //   node claude-edge\install-hooks.js --remove   take out
+//   node claude-edge\install-hooks.js --user claude
+//       for another Windows user on this PC (one you start Claude as with "Run as"): copies hook.js
+//       to %ProgramData%\claude-edge, which every user can read, and adds the hooks to their
+//       C:\Users\<user>\.claude\settings.json. Run it again after hook.js changes, to refresh the copy.
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const FILE = path.join(os.homedir(), '.claude', 'settings.json');
-const HOOK = path.join(__dirname, 'hook.js').replace(/\\/g, '/');
+const ui = process.argv.indexOf('--user');
+const OTHER = ui > 0 ? process.argv[ui + 1] : '';
+if (ui > 0 && !/^[\w.-]+$/.test(OTHER || '')) { console.error('Give the Windows user name after --user, e.g. --user claude'); process.exit(1); }
+const HOME = OTHER ? path.join(path.dirname(os.homedir()), OTHER) : os.homedir();
+if (OTHER && !fs.existsSync(HOME)) { console.error(`There's no ${HOME}. Sign in as ${OTHER} once first.`); process.exit(1); }
+const FILE = path.join(HOME, '.claude', 'settings.json');
+let hookFile = path.join(__dirname, 'hook.js');
+if (OTHER && !process.argv.includes('--remove')) {
+  // The other user can't read this repo inside your profile, so their hook runs from a shared copy.
+  const shared = path.join(process.env.ProgramData || 'C:\\ProgramData', 'claude-edge');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.copyFileSync(hookFile, path.join(shared, 'hook.js'));
+  hookFile = path.join(shared, 'hook.js');
+  console.log(`Copied hook.js to ${shared}.`);
+} else if (OTHER) hookFile = path.join(process.env.ProgramData || 'C:\\ProgramData', 'claude-edge', 'hook.js');
+const HOOK = hookFile.replace(/\\/g, '/');
 const COMMAND = `node "${HOOK}"`;
 const EVENTS = ['SessionStart', 'UserPromptSubmit', 'Notification', 'Stop', 'SessionEnd'];
 const remove = process.argv.includes('--remove');

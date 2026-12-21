@@ -38,6 +38,15 @@ Or by hand: add this to `%USERPROFILE%\.claude\settings.json`, merging it with a
 
 Change the path if the repo lives somewhere else. Sessions started after the change show up. To turn it off, remove those lines.
 
+### Another Windows user on this PC
+If you also run Claude as another Windows user (started with "Run as"), their sessions can show too, with that user's name as a purple label on each row:
+
+```powershell
+node claude-edge\install-hooks.js --user claude
+```
+
+That user can't read this repo inside your profile, so the hook runs from a copy in `C:\ProgramData\claude-edge`. Run the command again after `hook.js` changes, to refresh the copy. `--user claude --remove` takes the hooks out of their settings again.
+
 ## How it works
 - **`hook.js`** gets each event from Claude Code and passes it to the Edge helper on `localhost:6795`.
   - It sends only the session ID, folder, event, the first 200 characters of your prompt, and the notification text.

@@ -1,0 +1,6 @@
+{
+  "name": "edge-sessions",
+  "version": "1.0.0",
+  "description": "Sends usage limits, context, steps and running agents to the Claude widget on the Xeneon Edge.",
+  "author": { "name": "Frank" }
+}

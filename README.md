@@ -11,7 +11,7 @@ Custom iCUE widgets for the Corsair Xeneon Edge, the background helper that powe
 | **Teams** | Meeting controls (mute, camera, hand, leave), with an optional calendar on the L and XL sizes. | `teams-edge/` |
 | **App Launcher** | One-tap buttons for your apps with their real icons. A dot shows which ones are open. | `launcher-edge/` |
 | **Weather** | Current conditions, the next hours and the week ahead, from Open-Meteo (no account). | `weather-edge/` |
-| **Claude** | Your Claude Code sessions: working, needs you, or your turn. Needs a Claude Code hook. | `claude-edge/` |
+| **Claude** | Your Claude Code sessions: working, needs you, or your turn. With its plugin also usage limits, context, steps and running agents. Needs a Claude Code hook. | `claude-edge/` |
 | **Homelab** | Your Unraid servers: online, ping, CPU, memory, array and Docker containers, plus internet ping. Read over SSH or the Unraid API. | `homelab-edge/` |
 | **Timer** | A countdown with presets, pause and ±1 minute. Flashes and beeps when it's done. | `timer-edge/` |
 | **Garmin** | Today from your Garmin (Body Battery, sleep, HRV, readiness and more) with 7-day trends, from a self-hosted fitness-sync database. Edge dashboard only. | `garmin-edge/` |

@@ -33,6 +33,7 @@ const sessions = new Map();
 
 // What the plugin adds, kept apart from the sessions so the widget works the same without it.
 const live = new Map();     // session id -> { at, context, steps, agents }
+const machines = new Set(); // names of other machines that have reported (see onRemote)
 const limits = new Map();   // account ('' is you) -> Map(kind -> { kind, percent, resetsAt, at })
 
 // "C:\dev\app\.claude\worktrees\fix-login" -> "app · fix-login"
@@ -67,11 +68,50 @@ const accountOf = user => user.toLowerCase() === ME ? '' : oneLine(user, 24);
 const percent = n => typeof n === 'number' && isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : undefined;
 const count = n => Number.isInteger(n) && n > 0 ? n : 0;
 
+// A session on another machine, through the SSH tunnel (connect-machine.ps1). There is no hook there and its
+// transcript can't be read from here, so the plugin says it all. Returns false when the session is over.
+function onRemote(id, r) {
+  let s = sessions.get(id);
+  if (s && !s.remote) return true;   // the hook on this PC knows it better
+  if (r.ended) { sessions.delete(id); live.delete(id); return false; }
+  const now = Date.now();
+  if (!s) { s = { id, remote: true, state: '', since: now }; sessions.set(id, s); }
+  s.seen = now;
+  s.account = oneLine(r.host, 24) || 'remote';
+  machines.add(s.account);
+  s.project = projectName(r.cwd);
+  s.title = oneLine(r.title, 80);
+  s.task = oneLine(promptText(r.task), 90);
+  const state = ['working', 'waiting', 'done'].includes(r.state) ? r.state : 'idle';
+  if (state !== s.state) { s.state = state; s.since = now; }
+  s.message = state === 'waiting' ? (r.waitingFor === 'input needed' ? 'Has a question for you' : 'Needs your OK')
+    : state === 'working' ? oneLine(promptText(r.message), 90) : '';
+  return true;
+}
+
+// Another machine signed in to your own account reports your own limits: the weekly window then resets at the same moment.
+const sameWindow = (a, b) => !!(a && b && a.resetsAt && b.resetsAt && Math.abs(a.resetsAt - b.resetsAt) < 5 * 60e3);
+function limitGroups(shown) {
+  const groups = new Map();
+  const mine = limits.get('');
+  for (const [name, own] of limits) {
+    if (!shown.has(name)) continue;
+    const isMine = name === '' || (machines.has(name) && mine && sameWindow(own.get('seven_day'), mine.get('seven_day')));
+    const key = isMine ? '' : name;
+    const into = groups.get(key) || new Map(isMine ? mine : []);
+    for (const [kind, w] of own) if (!into.has(kind) || into.get(kind).at < w.at) into.set(kind, w);
+    groups.set(key, into);
+  }
+  return groups;
+}
+
 // Returns true when something the widget shows changed.
 function onLive(e) {
   const id = e && typeof e.session_id === 'string' && e.session_id.slice(0, 80);
   if (!id) return false;
   const before = snapshot(0);
+  const remote = e.remote && typeof e.remote === 'object' ? e.remote : null;
+  if (remote && !onRemote(id, remote)) return snapshot(0) !== before;
   const st = e.steps || {};
   live.set(id, {
     at: Date.now(),
@@ -81,8 +121,9 @@ function onLive(e) {
       .map(a => ({ name: oneLine(a.name, 60) || 'Agent', doing: oneLine(a.doing, 90), since: Number(a.since) || Date.now() })),
   });
   // Every session of an account reports the same limits, but an idle one still has old numbers: the newest reading wins.
-  if (typeof e.user === 'string' && e.user && Array.isArray(e.limits) && Number(e.limitsAt) > 0) {
-    const account = accountOf(e.user), at = Number(e.limitsAt);
+  const from = remote ? oneLine(remote.host, 24) || 'remote' : typeof e.user === 'string' && e.user ? accountOf(e.user) : null;
+  if (from !== null && Array.isArray(e.limits) && Number(e.limitsAt) > 0) {
+    const account = from, at = Number(e.limitsAt);
     const own = limits.get(account) || new Map();
     for (const l of e.limits) {
       if (!l || (l.kind !== 'five_hour' && l.kind !== 'seven_day') || percent(l.percentUsed) === undefined) continue;
@@ -133,7 +174,10 @@ function onEvent(e) {
 // While a session waits on you, its transcript changing means you answered and it's working again.
 function checkWaiting() {
   let changed = false;
-  for (const [id, l] of live) if (Date.now() - l.at > LIVE_FOR) { live.delete(id); changed = true; }
+  for (const [id, l] of live) if (Date.now() - l.at > LIVE_FOR) {
+    live.delete(id); changed = true;
+    if ((sessions.get(id) || {}).remote) sessions.delete(id);   // the tunnel or that machine is gone
+  }
   for (const s of sessions.values()) {
     if (Date.now() - s.seen > FORGET_AFTER) { sessions.delete(s.id); changed = true; continue; }
     if (readTitle(s)) changed = true;
@@ -155,7 +199,7 @@ function snapshot(now = Date.now()) {
     .map(({ id, project, title, account, state, since, task, message }) => ({ id: id.slice(0, 8), project: project || 'Claude', title: title || '', account: account || '', state, since, task, message, ...liveOf(id) }));
   // Limits only of accounts that have a session here.
   const shown = new Set([...sessions.values()].map(s => s.account || ''));
-  const lims = [...limits].filter(([account]) => shown.has(account)).sort(([a], [b]) => a < b ? -1 : 1)
+  const lims = [...limitGroups(shown)].sort(([a], [b]) => a < b ? -1 : 1)
     .map(([account, own]) => ({ account, windows: ['five_hour', 'seven_day'].filter(k => own.has(k)).map(k => { const { kind, percent, resetsAt } = own.get(k); return { kind, percent, resetsAt }; }) }));
   return JSON.stringify({ now, sessions: list, limits: lims });
 }

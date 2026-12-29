@@ -57,6 +57,20 @@ claude plugin install edge-sessions --marketplace frankzotynia10/Xeneon-Edge-Wid
 
 Restart the Edge helper once after updating this repo, and open a new Claude session. If Claude also runs as another Windows user, run the same command as that user. Each user's limits are shown separately, and only while they have a session open.
 
+### Sessions on another machine
+Claude Code on another machine you can reach over SSH (Linux or Mac) can show here too, with the machine's name as a purple label. The PC keeps an SSH connection open that carries that machine's `localhost:6795` to the Edge helper, so nothing new listens on your network.
+
+1. **On the other machine:** install the plugin (same command as above) and start new Claude sessions. No hook and no Node needed: there the plugin also reports the state, title and prompt.
+2. **On the PC:**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File claude-edge\connect-machine.ps1 you@machine
+   ```
+   It checks that SSH signs in with a key and without a prompt (and says what to do if not), then adds a scheduled task that connects at login and reconnects by itself. `-Remove` after the name takes it out.
+
+- **Limits:** if that machine uses the same Claude account as you (its weekly limit resets at the same moment), there's one set, with the newest numbers. Otherwise it gets its own.
+- **Lost connection:** its sessions go away after 90 seconds and come back once it's connected again. If the PC lost power or network, the other machine can hold the old connection for a long time; `ClientAliveInterval 30` in its `/etc/ssh/sshd_config` prevents that.
+- **Who can see it:** while connected, any program on that machine can read and post the widget's session list, including titles and the start of prompts. Only connect machines you trust.
+
 ## How it works
 - **`hook.js`** gets each event from Claude Code and passes it to the Edge helper on `localhost:6795`.
   - It sends only the session ID, folder, event, the first 200 characters of your prompt, and the notification text.

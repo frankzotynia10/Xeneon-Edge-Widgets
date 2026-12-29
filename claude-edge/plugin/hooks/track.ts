@@ -13,6 +13,13 @@ const listOf = (items: unknown[]): Step[] =>
     return { id: String(i + 1), text: short(content, 90), status: statusOf(status) }
   })
 
+/** The session's name out of the end of its transcript: a title you gave it, else the one Claude Code wrote. */
+export function titleIn(tail: string): string {
+  const last = (re: RegExp): string | undefined => [...tail.matchAll(re)].at(-1)?.[1]
+  const found = last(/"customTitle":("(?:[^"\\]|\\.)*")/g) ?? last(/"aiTitle":("(?:[^"\\]|\\.)*")/g)
+  try { return found ? short(JSON.parse(found), 80) : '' } catch { return '' }
+}
+
 /** The step list after a tool call that went through; the same array when the call wasn't about steps. */
 export function nextSteps(steps: Step[], tool: string, input: Fields, result: unknown): Step[] {
   if (tool === 'TodoWrite' && Array.isArray(input.todos)) return listOf(input.todos)

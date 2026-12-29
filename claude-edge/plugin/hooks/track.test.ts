@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { doing, nextSteps } from './track'
+import { doing, nextSteps, titleIn } from './track'
 
 test('tasks: create, start, finish, delete, and a new list after a finished one', async () => {
   let s = nextSteps([], 'TaskCreate', { subject: 'One' }, { task: { id: '7' } })
@@ -25,4 +25,11 @@ test('a command never shows its arguments', async () => {
   expect(doing('Bash', { command: 'P="a\\"b secret" psql' })).toBe('Bash')
   expect(doing('mcp__mail__send', { description: 'private' })).toBe('send')
   expect(doing('Read', { file_path: 'C:\\dev\\app\\main.js' })).toBe('Read · main.js')
+})
+
+test('the title: yours before the written one, the newest of each', async () => {
+  const ai = '{"type":"ai-title","aiTitle":"Old"}\n{"type":"ai-title","aiTitle":"Fix \\"it\\""}\n'
+  expect(titleIn(ai)).toBe('Fix "it"')
+  expect(titleIn(`{"customTitle":"Mine"}\n${ai}`)).toBe('Mine')
+  expect(titleIn('nothing')).toBe('')
 })

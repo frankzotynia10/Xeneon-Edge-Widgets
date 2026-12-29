@@ -66,6 +66,46 @@ test('a repeat of the same data is no change, and junk is harmless', () => {
   end('same');
 });
 
+const far = (id, r, more = {}) => helper._onLive({ session_id: id, remote: { host: 'box', cwd: '/home/me/repo', state: 'working', ...r }, ...more });
+const week = (percentUsed, day) => ({ kind: 'seven_day', percentUsed, resetsAt: `2030-01-0${day}T00:00:00Z` });
+
+test('a session on another machine shows with its name, state and end', () => {
+  far('far', { title: 'T', task: 'first', message: 'now' }, { context: 5 });
+  let s = snap().sessions[0];
+  assert.deepEqual([s.account, s.project, s.title, s.state, s.message, s.context], ['box', 'repo', 'T', 'working', 'now', 5]);
+  far('far', { state: 'waiting', waitingFor: 'permission prompt' });
+  s = snap().sessions[0];
+  assert.deepEqual([s.state, s.message], ['waiting', 'Needs your OK']);
+  helper._check();
+  assert.equal(snap().sessions[0].state, 'waiting');
+  far('far', { ended: true });
+  assert.equal(snap().sessions.length, 0);
+});
+
+test('another machine cannot take over a session of this PC, and goes when it falls silent', t => {
+  start('here');
+  helper._onLive({ session_id: 'here', context: 50, agents: [{ name: 'A' }] });
+  far('here', { title: 'X' }, { context: 1, limitsAt: 9e15, limits: [week(99, 9)] }); far('here', { ended: true }); far('gone', {});
+  const here = snap().sessions.find(s => s.id === 'here');
+  assert.deepEqual([here.account, here.title, here.context, here.agents[0].name], ['', '', 50, 'A']);
+  assert.ok(!JSON.stringify(snap().limits).includes('99'));
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  Date.now = () => real() + 100e3; helper._check();
+  assert.deepEqual(snap().sessions.map(s => s.id), ['here']);
+  Date.now = real; end('here');
+});
+
+test('one set of limits for the same account on another machine, two for different ones', () => {
+  start('pc');
+  helper._onLive({ session_id: 'pc', user: ME, limitsAt: 5000, limits: [week(40, 2)] });
+  far('far', {}, { limitsAt: 6000, limits: [week(45, 2)] });
+  assert.deepEqual(snap().limits.map(l => [l.account, l.windows.at(-1).percent]), [['', 45]]);
+  far('far', {}, { limitsAt: 7000, limits: [week(9, 5)] });
+  assert.deepEqual(snap().limits.map(l => [l.account, l.windows.at(-1).percent]), [['', 40], ['box', 9]]);
+  far('far', { ended: true }); end('pc');
+});
+
 test('what the plugin said is dropped after 90 seconds of silence', t => {
   start('quiet');
   helper._onLive({ session_id: 'quiet', context: 10, agents: [{ name: 'A' }] });

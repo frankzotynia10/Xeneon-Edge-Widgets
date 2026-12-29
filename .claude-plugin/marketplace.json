@@ -1,0 +1,11 @@
+{
+  "name": "xeneon-edge-widgets",
+  "owner": { "name": "Frank" },
+  "plugins": [
+    {
+      "name": "edge-sessions",
+      "source": "./claude-edge/plugin",
+      "description": "Sends usage limits, context, steps and running agents to the Claude widget on the Xeneon Edge."
+    }
+  ]
+}

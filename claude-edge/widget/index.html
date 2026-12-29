@@ -27,7 +27,7 @@
   .top .sum .need { color: var(--need); } .top .sum .work { color: var(--clay); } .top .sum .turn { color: var(--done); }
 
   #list { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
-    grid-auto-rows: var(--row); align-content: start; gap: 10px 14px; overflow: hidden; }
+    align-content: start; gap: 10px 14px; overflow: hidden; }
   .more { grid-column: 1 / -1; }
   .s { flex: 0 0 auto; height: var(--row); background: var(--panel); border-radius: 18px; display: grid; align-items: center;
     grid-template-columns: 54px 1fr auto; gap: 18px; padding: 0 22px 0 18px; position: relative; overflow: hidden; }
@@ -50,6 +50,29 @@
   /* Without the task line the rows can be shorter. */
   body.notask .s .task { display: none; }
 
+  /* From the plugin: limits in the header, context along the bottom of a row, agents under it. */
+  .top .lims { display: flex; gap: 22px; margin-left: 14px; min-width: 0; overflow: hidden; }
+  .top .acc { display: flex; align-items: center; gap: 16px; white-space: nowrap; font-size: 18px; font-weight: 700; color: var(--muted); }
+  .top .acc .who { color: #c9b8ff; font-size: 16px; font-weight: 800; }
+  .top .lim { display: flex; align-items: center; gap: 8px; }
+  .top .lim b { color: var(--text); font-variant-numeric: tabular-nums; } .top .lim i { font-style: normal; color: var(--dim); }
+  .bar { width: 110px; height: 8px; border-radius: 4px; background: #33353b; overflow: hidden; }
+  .bar u { display: block; height: 100%; background: var(--clay); border-radius: 4px; }
+  .high b { color: var(--need) !important; } .high u { background: var(--need); }
+  .full b { color: #ff6b5e !important; } .full u { background: #ff6b5e; }
+  body.narrow .bar, body.narrow.haslims .sum .w { display: none; }
+  body.narrow .top .sum { gap: 14px; } body.narrow .top .lims { gap: 16px; }
+  .col { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .ctx { position: absolute; left: 18px; right: 22px; bottom: 5px; height: 4px; border-radius: 2px; background: #2b2d32; }
+  .ctx u { display: block; height: 100%; border-radius: 2px; background: #6d717a; }
+  .ctx.high u { background: var(--need); } .ctx.full u { background: #ff6b5e; }
+  .s .age em { font-style: normal; color: var(--muted); }
+  .ags { margin-top: -6px; padding: 0 22px 0 44px; }
+  .ag { height: 30px; display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .ag::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--clay); flex: 0 0 auto; }
+  .ag.rest::before { background: var(--dim); }
+  .ag span { overflow: hidden; text-overflow: ellipsis; } .ag b { color: var(--text); } .ag i { margin-left: auto; font-style: normal; color: var(--dim); }
+
   #msg { flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 0 30px; }
   #msg b { font-size: 30px; } #msg span { font-size: 22px; color: var(--muted); font-weight: 600; }
 </style>
@@ -58,6 +81,7 @@
   <div class="top">
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.6 6.3 6.1-2.5-4.3 5 5.4 3.6-6.5.4.6 6.5-3.6-5.4-3.4 5.5.4-6.6-6.5-.2 5.3-3.8-4.4-4.8 6.2 2.3z"/></svg>
     <div class="name">Claude</div>
+    <div class="lims" id="lims"></div>
     <div class="sum" id="sum"></div>
   </div>
   <div id="list"></div>
@@ -86,6 +110,22 @@ function age(ms) {
   const h = Math.floor(m / 60); return h < 24 ? `${h}h ${m % 60}m` : Math.floor(h / 24) + 'd';
 }
 
+const level = p => p >= 95 ? ' full' : p >= 80 ? ' high' : '';
+function until(ms) {
+  const m = Math.max(1, Math.ceil(ms / 60000)); if (m < 60) return m + 'm';
+  const h = Math.floor(m / 60); return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+// Usage limits, one group per Windows user. A window that has reset since is left out until Claude reports the new one.
+function drawLimits(now, narrow) {
+  const all = (connected && data && data.limits || [])
+    .map(a => ({ ...a, windows: a.windows.filter(w => !w.resetsAt || w.resetsAt > now) })).filter(a => a.windows.length);
+  document.body.classList.toggle('narrow', narrow);
+  document.body.classList.toggle('haslims', all.length > 0);
+  const roomy = !narrow || all.length < 2;   // two users on a narrow widget: no room for the reset times
+  $('lims').innerHTML = all.map(a => `<div class="acc">${a.account ? `<span class="who">${esc(a.account)}</span>` : ''}${a.windows.map(w =>
+    `<span class="lim${level(w.percent)}">${w.kind === 'five_hour' ? '5h' : 'Week'}<span class="bar"><u style="width:${w.percent}%"></u></span><b>${w.percent}%</b>${roomy && w.resetsAt ? `<i>${until(w.resetsAt - now)}</i>` : ''}</span>`).join('')}</div>`).join('');
+}
+
 function draw() {
   const showTask = window.claudeShowTask !== false && window.claudeShowTask !== 'false';
   document.body.classList.toggle('notask', !showTask);
@@ -93,10 +133,13 @@ function draw() {
   const sessions = (data && data.sessions) || [];
   const count = st => sessions.filter(s => s.state === st).length;
   const sum = [];
-  if (count('waiting')) sum.push(`<span class="need"><b>${count('waiting')}</b> need you</span>`);
-  if (count('working')) sum.push(`<span class="work"><b>${count('working')}</b> working</span>`);
-  if (count('done')) sum.push(`<span class="turn"><b>${count('done')}</b> your turn</span>`);
+  if (count('waiting')) sum.push(`<span class="need"><b>${count('waiting')}</b><span class="w"> need you</span></span>`);
+  if (count('working')) sum.push(`<span class="work"><b>${count('working')}</b><span class="w"> working</span></span>`);
+  if (count('done')) sum.push(`<span class="turn"><b>${count('done')}</b><span class="w"> your turn</span></span>`);
   $('sum').innerHTML = sum.join('');
+
+  const now = Date.now() + skew;
+  drawLimits(now, innerWidth < 1100);
 
   if (!connected || !sessions.length) {
     list.style.display = 'none'; msg.style.display = 'flex';
@@ -112,21 +155,40 @@ function draw() {
   const cols = Math.max(1, Math.floor((innerWidth - 36 + 14) / (640 + 14)));
   document.body.style.setProperty('--row', rowH + 'px');
   document.body.style.setProperty('--cols', cols);
+  const small = cols === 1 && innerHeight < 500;   // S: no agent lines
   const room = list.clientHeight || (innerHeight - 88);
   const perCol = n => Math.max(1, Math.floor((n + gap) / (rowH + gap)));
   let fit = perCol(room) * cols;
   if (fit < sessions.length) fit = Math.max(1, perCol(room - 30) * cols);
-  const now = Date.now() + skew;
-  let html = '';
-  for (const s of sessions.slice(0, fit)) {
+  const shown = sessions.slice(0, fit);
+  // Agents only get the room the sessions leave over, so they never push one off the widget.
+  const height = fit < sessions.length ? room - 30 : room;
+  const spare = Array.from({ length: cols }, (_, c) => {
+    const rows = shown.filter((_, i) => i % cols === c).length;
+    return small ? 0 : height - rows * (rowH + gap) + gap;
+  });
+  const columns = Array.from({ length: cols }, () => '');
+  shown.forEach((s, i) => {
     // Named sessions lead with their title (the one the app shows) and put the folder underneath.
-    const what = s.state === 'waiting' ? s.message : (s.state === 'working' && s.message ? s.message : (s.title ? '' : s.task));
+    const step = s.state === 'working' && s.steps && s.steps.now;
+    const what = s.state === 'waiting' ? s.message : (step || (s.state === 'working' && s.message ? s.message : (s.title ? '' : s.task)));
     const head = s.title || s.project;
     const sub = s.title ? [s.project, what].filter(Boolean).join(' · ') : what;
-    html += `<div class="s ${s.state}"><div class="ind">${ICON[s.state] || ICON.idle}</div>
+    const steps = s.steps ? `<em>${s.steps.done}/${s.steps.total}</em> · ` : '';
+    const ctx = typeof s.context === 'number' ? `<div class="ctx${level(s.context)}"><u style="width:${s.context}%"></u></div>` : '';
+    columns[i % cols] += `<div class="s ${s.state}"><div class="ind">${ICON[s.state] || ICON.idle}</div>
       <div class="txt"><div class="proj">${s.account ? `<span class="acct">${esc(s.account)}</span>` : ''}${esc(head)}</div><div class="task">${esc(sub || '')}</div></div>
-      <div class="st"><div class="lbl">${LABEL[s.state] || s.state}</div><div class="age">${age(now - s.since)}</div></div></div>`;
-  }
+      <div class="st"><div class="lbl">${LABEL[s.state] || s.state}</div><div class="age">${steps}${age(now - s.since)}</div></div>${ctx}</div>`;
+    // 30px a line, and 4px for the block (its own gap less the overlap).
+    const agents = s.agents || [], lines = Math.min(agents.length, Math.floor((spare[i % cols] - 4) / 30));
+    if (lines < 1) return;
+    spare[i % cols] -= lines * 30 + 4;
+    const named = agents.length > lines ? lines - 1 : lines, rest = agents.length - named;
+    columns[i % cols] += '<div class="ags">' + agents.slice(0, named).map(a =>
+      `<div class="ag"><span><b>${esc(a.name)}</b>${showTask && a.doing ? ' · ' + esc(a.doing) : ''}</span><i>${age(now - a.since)}</i></div>`).join('')
+      + (rest ? `<div class="ag rest"><span>${rest} ${named ? 'more ' : ''}agent${rest > 1 ? 's' : ''}</span></div>` : '') + '</div>';
+  });
+  let html = columns.map(c => `<div class="col">${c}</div>`).join('');
   if (sessions.length > fit) html += `<div class="more">+${sessions.length - fit} more</div>`;
   list.innerHTML = html;
 }

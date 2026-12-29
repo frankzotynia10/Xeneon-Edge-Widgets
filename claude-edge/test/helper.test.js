@@ -83,8 +83,12 @@ test('a session on another machine shows with its name, state and end', () => {
 });
 
 test('another machine cannot take over a session of this PC, and goes when it falls silent', t => {
-  start('here'); far('here', { title: 'X', ended: true }); far('gone', {});
-  assert.equal(snap().sessions.find(s => s.id === 'here').account, '');
+  start('here');
+  helper._onLive({ session_id: 'here', context: 50, agents: [{ name: 'A' }] });
+  far('here', { title: 'X' }, { context: 1, limitsAt: 9e15, limits: [week(99, 9)] }); far('here', { ended: true }); far('gone', {});
+  const here = snap().sessions.find(s => s.id === 'here');
+  assert.deepEqual([here.account, here.title, here.context, here.agents[0].name], ['', '', 50, 'A']);
+  assert.ok(!JSON.stringify(snap().limits).includes('99'));
   const real = Date.now;
   t.after(() => { Date.now = real; });
   Date.now = () => real() + 100e3; helper._check();

@@ -69,10 +69,10 @@ const percent = n => typeof n === 'number' && isFinite(n) ? Math.max(0, Math.min
 const count = n => Number.isInteger(n) && n > 0 ? n : 0;
 
 // A session on another machine, through the SSH tunnel (connect-machine.ps1). There is no hook there and its
-// transcript can't be read from here, so the plugin says it all. Returns false when the session is over.
+// transcript can't be read from here, so the plugin says it all. Returns false when there's nothing more to take in.
 function onRemote(id, r) {
   let s = sessions.get(id);
-  if (s && !s.remote) return true;   // the hook on this PC knows it better
+  if (s && !s.remote) return false;   // a session of this PC: not another machine's to report
   if (r.ended) { sessions.delete(id); live.delete(id); return false; }
   const now = Date.now();
   if (!s) { s = { id, remote: true, state: '', since: now }; sessions.set(id, s); }
@@ -84,7 +84,7 @@ function onRemote(id, r) {
   s.task = oneLine(promptText(r.task), 90);
   const state = ['working', 'waiting', 'done'].includes(r.state) ? r.state : 'idle';
   if (state !== s.state) { s.state = state; s.since = now; }
-  s.message = state === 'waiting' ? (r.waitingFor === 'input needed' ? 'Has a question for you' : 'Needs your OK')
+  s.message = state === 'waiting' ? (r.waitingFor === 'input needed' ? 'Has a question for you' : r.waitingFor === 'dialog open' ? 'A dialog is open' : 'Needs your OK')
     : state === 'working' ? oneLine(promptText(r.message), 90) : '';
   return true;
 }

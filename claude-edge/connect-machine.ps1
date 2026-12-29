@@ -11,17 +11,8 @@ $taskName = "Edge Claude Tunnel $Target"
 $forward = '127.0.0.1:6795:127.0.0.1:6795'
 $vbs = Join-Path $PSScriptRoot 'tunnel.vbs'
 
-# Take out the old task and its connection first, so running this again starts fresh.
-$old = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-if ($old) {
-  Stop-ScheduledTask -TaskName $taskName
-  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
-}
-Get-CimInstance Win32_Process -Filter "Name='wscript.exe' OR Name='ssh.exe'" |
-  Where-Object { $_.CommandLine -and $_.CommandLine.TrimEnd(' ', '"').EndsWith(" $Target") -and ($_.CommandLine.Contains($forward) -or $_.CommandLine.Contains($vbs)) } |
-  Sort-Object Name -Descending | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-if ($Remove) { Write-Host "Disconnected $Target."; exit 0 }
-
+# Check the connection before touching a setup that may be working.
+if (-not $Remove) {
 $ssh = (Get-Command ssh.exe -ErrorAction SilentlyContinue).Source
 if (-not $ssh) { Write-Host 'Windows'' OpenSSH client is missing: add it under Settings > System > Optional features.'; exit 1 }
 
@@ -33,14 +24,30 @@ $ErrorActionPreference = 'Stop'
 if (-not $ok) {
   Write-Host @"
 
-SSH can't sign in to $Target without a prompt yet. Do this once, then run this script again:
-  1. Only if you have no key yet (no .pub file in $HOME\.ssh). Leave the passphrase empty:
+Couldn't connect to $Target or sign in without a prompt (SSH's own message is above). Nothing was changed.
+If the machine is on and reachable, do this once, then run this script again:
+  1. Only if $HOME\.ssh\id_ed25519.pub doesn't exist yet. Leave the passphrase empty:
        ssh-keygen -t ed25519
   2. Put the key on the other machine (asks for your password there):
-       type `$HOME\.ssh\id_ed25519.pub | ssh $Target "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
+       type `$HOME\.ssh\id_ed25519.pub | ssh $Target "mkdir -p ~/.ssh && { echo; cat; } >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
+A key with a passphrase only works here if Windows' ssh-agent service holds it.
 "@
   exit 1
 }
+}
+
+# Take out the old task and its connection, so running this again starts fresh.
+$any = [StringComparison]::OrdinalIgnoreCase
+$old = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+if ($old) {
+  Stop-ScheduledTask -TaskName $taskName
+  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+}
+Get-CimInstance Win32_Process -Filter "Name='wscript.exe' OR Name='ssh.exe'" |
+  Where-Object { $_.CommandLine -and $_.CommandLine.TrimEnd(' ', '"').EndsWith(" $Target", $any) -and
+    ($_.CommandLine.IndexOf($forward, $any) -ge 0 -or $_.CommandLine.IndexOf($vbs, $any) -ge 0) } |
+  Sort-Object Name -Descending | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+if ($Remove) { Write-Host "Disconnected $Target."; exit 0 }
 
 $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wscript.exe" -Argument "`"$vbs`" $Target" -WorkingDirectory $PSScriptRoot
 $me = "$env:USERDOMAIN\$env:USERNAME"

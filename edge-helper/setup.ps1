@@ -34,7 +34,13 @@ function Get-Helper([string]$dir) {
     ($_.ProcessId -eq $id -and $_.CommandLine -like '*edge-helper*index.js*') -or
     $_.CommandLine.IndexOf((Join-Path $dir 'edge-helper\index.js'), $ignoreCase) -ge 0) }
 }
-function Stop-Helper([string]$dir) { foreach ($p in Get-Helper $dir) { Stop-Tree $p.ProcessId } }
+# The watchdog goes first: one that's halfway through its check would start the helper again.
+function Stop-Helper([string]$dir) {
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf((Join-Path $dir 'edge-helper\watchdog.js'), $ignoreCase) -ge 0 } |
+    ForEach-Object { Stop-Tree $_.ProcessId }
+  foreach ($p in Get-Helper $dir) { Stop-Tree $p.ProcessId }
+}
 
 try {
 if ($Phase -eq 'before') {

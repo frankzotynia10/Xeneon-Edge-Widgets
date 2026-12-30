@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(__dirname, 'stage');
-const SKIP = /^(installer|\.github|\.claude|\.claude-plugin|wow-streamdeck|claude-edge\/(test|plugin))\/|\.icuewidget$|^\.gitignore$/;
+const SKIP = /^(installer|\.github|\.claude|\.claude-plugin|wow-streamdeck(?!\/png\/)|claude-edge\/(test|plugin))\/|\.icuewidget$|^\.gitignore$/;
 
 fs.rmSync(OUT, { recursive: true, force: true });
 const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(f => f && !SKIP.test(f));

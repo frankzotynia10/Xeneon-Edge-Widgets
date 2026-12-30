@@ -44,6 +44,9 @@ foreach ($port in 6789, 6790, 6791, 6793, 6794, 6796) { Check "helper port $port
 $helperId = [int](Get-Content "$app\edge-helper\edge-helper.pid")
 Check 'helper uses the bundled Node' ((Get-Process -Id $helperId).Path -eq "$app\node\node.exe")
 Check 'layout came along' ((Get-Api http://127.0.0.1:6800/layout.json).pages[0].name -eq 'Mine')
+$skull = try { Invoke-WebRequest http://127.0.0.1:6800/deck-icon/wow/target-8-skull.png -UseBasicParsing -TimeoutSec 5 } catch { $null }
+$wow = @((Get-Api http://127.0.0.1:6800/api/deck/icons) | ForEach-Object { $_ } | Where-Object { $_ -like 'wow/*' }).Count
+Check "WoW deck icons ship ($wow)" ($wow -eq 46 -and $skull.StatusCode -eq 200 -and $skull.RawContentLength -gt 0)
 Check 'one helper runs' (@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*edge-helper*index.js*' }).Count -eq 1)
 Check 'login came along' (Test-Path "$app\discord-edge\helper\token.json")
 Check 'checkout left alone' ((Test-Path "$old\edge-dashboard\layout.json") -and -not (git -C $old status --short))

@@ -1,0 +1,40 @@
+{
+  "name": "edge-dashboard",
+  "productName": "Edge Dashboard",
+  "version": "1.3.0",
+  "private": true,
+  "description": "Runs the Xeneon Edge widgets full-screen on the Edge, without iCUE.",
+  "author": "Frank",
+  "main": "boot.js",
+  "scripts": {
+    "stage": "node stage.js",
+    "dist": "node stage.js && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "allowScripts": {
+    "electron": true
+  },
+  "build": {
+    "appId": "com.frank.edge-dashboard",
+    "directories": { "output": "dist" },
+    "files": ["boot.js", "sync.js", "updater.js"],
+    "extraResources": [{ "from": "stage", "to": "files" }],
+    "win": { "icon": "icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Edge Dashboard",
+      "artifactName": "Edge-Dashboard-Setup-${version}.exe",
+      "include": "uninstall.nsh"
+    },
+    "publish": { "provider": "github", "owner": "frankzotynia10", "repo": "Xeneon-Edge-Widgets" }
+  }
+}

@@ -10,6 +10,7 @@ const { spawn, execFile } = require('child_process');
 const server = require('./server');
 
 const DEV = process.argv.includes('--dev');
+const INSTALLED = global.edgeApp || null;   // set by installer/boot.js: { version, isNew, updater }
 const EDGE = { width: 2560, height: 720 };
 const LAYOUT = path.join(__dirname, 'layout.json');
 // Your layout.json, or the example until the server has made yours (first run).
@@ -37,6 +38,7 @@ function setPref(key, value) { const p = readJson(PREFS, {}); p[key] = value; fs
 
 // The Edge is the display whose physical resolution is 2560x720.
 function findEdge() {
+  if (process.env.EDGE_DISPLAY === 'primary') return screen.getPrimaryDisplay();   // for testing without an Edge
   return screen.getAllDisplays().find(d =>
     Math.round(d.size.width * d.scaleFactor) === EDGE.width && Math.round(d.size.height * d.scaleFactor) === EDGE.height);
 }
@@ -57,7 +59,9 @@ function createWindow() {
     ? { width: 1280, height: 360, useContentSize: true, title: 'Edge dashboard (preview)', backgroundColor: '#000000' }
     // thickFrame: false drops Windows' invisible 8 px resize border, which otherwise grows the
     // window to 2576x728 and leaves a sliver of desktop showing at the top of the Edge.
-    : { ...edge.bounds, frame: false, thickFrame: false, resizable: false, movable: false, alwaysOnTop: true, skipTaskbar: true,
+    // type 'toolbar' makes it a tool window, which Windows never puts on the taskbar or in Alt+Tab. skipTaskbar alone
+    // is only a request: Windows forgets it when Explorer restarts or the displays change, and the icon came back.
+    : { ...edge.bounds, type: 'toolbar', frame: false, thickFrame: false, resizable: false, movable: false, alwaysOnTop: true, skipTaskbar: true,
         focusable: false, fullscreenable: false, backgroundColor: '#000000', title: 'Edge dashboard' });
   win.setMenuBarVisibility(false);
   if (!DEV) { win.setAlwaysOnTop(true, 'screen-saver'); win.setBounds(edge.bounds); }
@@ -73,7 +77,7 @@ function repin(reason) {
   const edge = findEdge();
   if (!edge) { if (win) win.hide(); setStatus('Edge not found, waiting'); return; }
   if (!win) return createWindow();
-  win.setBounds(edge.bounds); win.showInactive();
+  win.setBounds(edge.bounds); win.showInactive(); win.setSkipTaskbar(true);
   if (reason) log(`Re-pinned to the Edge (${reason})`);
   setStatus(`On the Edge at ${edge.bounds.x},${edge.bounds.y}`);
 }
@@ -140,7 +144,7 @@ function readLoginTask() {
 const startsAtLogin = () => loginOn;
 function loginTask(on) {
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'login-task.ps1'),
-    ...(on ? ['-On', '-Exe', process.execPath, '-AppDir', app.getAppPath()] : ['-Off'])];
+    ...(on ? ['-On', '-Exe', process.execPath, ...(INSTALLED ? [] : ['-AppDir', app.getAppPath()])] : ['-Off'])];
   return new Promise(done => execFile('powershell.exe', args, { windowsHide: true }, (err, out, errOut) => {
     if (err) log(`Start at login: couldn't ${on ? 'add' : 'remove'} the task:`, (errOut || err.message).trim());
     done(!err);
@@ -155,11 +159,30 @@ async function setStartAtLogin(on) {
 }
 // Move an old Startup-list entry over to the task.
 async function migrateLogin() {
-  if (await readLoginTask()) return;
+  if (await readLoginTask()) {
+    // After an install, the task may still start a git checkout.
+    if (INSTALLED && INSTALLED.isNew) await setStartAtLogin(true);
+    return;
+  }
   // Read the registry directly: Electron's getLoginItemSettings doesn't reliably see these entries.
   const found = await Promise.all(oldLoginItems().map(({ name }) => new Promise(done => execFile('reg.exe',
     ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', name], { windowsHide: true }, err => done(!err)))));
   if (found.some(Boolean)) await setStartAtLogin(true);
+}
+
+// ---------- updates (the installed app only; a git checkout updates with git) ----------
+const updateState = () => (INSTALLED ? { supported: true, current: INSTALLED.version, ...INSTALLED.updater.state() } : { supported: false });
+function updateAction() {
+  if (!INSTALLED) return;
+  if (updateState().status !== 'available') { INSTALLED.updater.check(); return; }
+  // Put any red mute light back first, as Quit does.
+  INSTALLED.updater.install(async () => { restoredLights = true; await Promise.race([server.muteLights.stop(), new Promise(r => setTimeout(r, 3000))]).catch(() => {}); },
+    () => { restoredLights = false; });
+}
+function updateLabel({ status, version, percent, error }) {
+  if (status === 'available') return error ? `Update failed, try again (${version})` : `⬆ Update available (${version})`;
+  return { checking: 'Checking for updates…', downloading: `Downloading update… ${percent}%`, installing: 'Installing update…',
+    current: 'Up to date. Check again', failed: "Couldn't check for updates. Try again" }[status] || 'Check for updates';
 }
 
 // ---------- tray ----------
@@ -180,6 +203,8 @@ function updateTray() {
       click: m => { setPref('mouseLock', m.checked); if (m.checked) startMouseLock(); else stopMouseLock(); updateTray(); } },
     { label: 'Start at login', type: 'checkbox', checked: startsAtLogin(), click: m => setStartAtLogin(m.checked) },
     { label: 'Open log', click: () => shell.openPath(LOG) },
+    ...(INSTALLED ? [{ type: 'separator' }, { label: `Version ${INSTALLED.version}`, enabled: false },
+      { label: updateLabel(updateState()), enabled: !['checking', 'downloading', 'installing'].includes(updateState().status), click: updateAction }] : []),
     { type: 'separator' },
     { label: 'Quit', click: () => { log('Quit (tray)'); app.quit(); } },
   ]));
@@ -196,6 +221,9 @@ app.whenReady().then(async () => {
   updateTray();
 
   server.events.on('open-settings', openSettings);
+  server.events.on('update', updateAction);
+  server.setUpdateState(() => ({ ...updateState(), label: INSTALLED ? updateLabel(updateState()) : '' }));
+  if (INSTALLED) INSTALLED.updater.start({ log, onChange: () => { updateTray(); server.broadcast('update', {}); } });
   createWindow();
   startMouseLock();
   registerPageKeys();

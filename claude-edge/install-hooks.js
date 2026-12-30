@@ -28,7 +28,10 @@ if (OTHER && !process.argv.includes('--remove')) {
   console.log(`Copied hook.js to ${shared}.`);
 } else if (OTHER) hookFile = path.join(process.env.ProgramData || 'C:\\ProgramData', 'claude-edge', 'hook.js');
 const HOOK = hookFile.replace(/\\/g, '/');
-const COMMAND = `node "${HOOK}"`;
+// The installed app brings its own Node, for a PC without one. (Not for another user: they can't read it.)
+const onPath = (process.env.PATH || process.env.Path || '').split(path.delimiter).some(d => d && fs.existsSync(path.join(d, 'node.exe')));
+const own = path.join(__dirname, '..', 'node', 'node.exe').replace(/\\/g, '/');
+const COMMAND = `${!onPath && !OTHER && fs.existsSync(own) ? (own.includes(' ') ? `"${own}"` : own) : 'node'} "${HOOK}"`;
 const EVENTS = ['SessionStart', 'UserPromptSubmit', 'Notification', 'Stop', 'SessionEnd'];
 const remove = process.argv.includes('--remove');
 const ours = h => h && typeof h.command === 'string' && h.command.includes('claude-edge/hook.js');

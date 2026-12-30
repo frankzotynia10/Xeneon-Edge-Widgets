@@ -145,6 +145,9 @@ const widgetOrigin = req => { const o = req.headers.origin; return o && /^http:\
 const cors = req => (widgetOrigin(req) ? { 'access-control-allow-origin': widgetOrigin(req) } : {});
 const jsonCors = (req, res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors(req) }); res.end(JSON.stringify(obj)); };
 
+// Filled in by main.js when it runs as the installed app.
+let updateState = () => ({ supported: false });
+
 async function dashHandler(req, res) {
   const p = req.url.split('?')[0];
   // Preflight for the Deck widget's button presses; nothing else answers one.
@@ -154,6 +157,7 @@ async function dashHandler(req, res) {
   }
   if (req.method === 'GET') {
     if (p === '/api/deck') return jsonCors(req, res, 200, { config: deck.load(), ...deck.current(), lights: liveState() });
+    if (p === '/api/update') return json(res, 200, updateState());
     if (p === '/api/battery') return json(res, 200, deck.battery.list());
     if (p === '/api/deck/icons') return json(res, 200, deck.iconList());
     if (p === '/api/fps') return jsonCors(req, res, 200, fps.read());
@@ -218,6 +222,8 @@ async function dashHandler(req, res) {
     if (p === '/api/open-settings') { const opened = events.listenerCount('open-settings') > 0; events.emit('open-settings'); return json(res, 200, { opened }); }
     // Page switching, e.g. from a Stream Deck key: {"step": 1}, {"step": -1} or {"index": 0}
     if (p === '/api/page') { broadcast('page', typeof body.index === 'number' ? { index: body.index } : { step: body.step === -1 ? -1 : 1 }); return json(res, 200, { ok: true }); }
+    // The one update button: checks, or installs what the last check found.
+    if (p === '/api/update') { events.emit('update'); return json(res, 200, updateState()); }
     if (p === '/api/reload') { broadcast('reload', {}); return json(res, 200, { ok: true }); }
     // Layout editor: save the pages (which widget goes where). Widgets themselves stay as they are.
     if (p === '/api/layout') {
@@ -301,7 +307,7 @@ async function start(opts = {}) {
   return { url: `http://127.0.0.1:${DASH_PORT}/`, servers };
 }
 
-module.exports = { start, events, broadcast, widgetList, loadLayout, layoutText, DASH_PORT, muteLights };
+module.exports = { start, events, broadcast, widgetList, loadLayout, layoutText, DASH_PORT, muteLights, setUpdateState: fn => { updateState = fn; } };
 
 if (require.main === module) {
   start().then(r => console.log(`Edge dashboard on ${r.url}`), e => { console.error(e.message); process.exit(1); });

@@ -1,0 +1,90 @@
+# Installs the built app on a throwaway Windows PC (CI) that already runs the dashboard from a git checkout, and checks
+# that it takes over: files brought along, helper running, hook moved, off the taskbar, updates itself, uninstalls.
+# It changes scheduled tasks and %USERPROFILE%\.claude, so don't run it on your own PC.
+param([Parameter(Mandatory = $true)][string]$Installer, [string]$UpdateDir, [string]$NewVersion)
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { throw 'CI only' }
+$app = "$env:LOCALAPPDATA\EdgeDashboard"; $failed = 0
+function Check($what, $ok) { if ($ok) { "ok    $what" } else { "FAIL  $what"; $script:failed++ } }
+function Get-Api($url) { try { Invoke-RestMethod $url -TimeoutSec 5 } catch { $null } }
+function Wait-For([scriptblock]$test, $seconds = 60) { $end = (Get-Date).AddSeconds($seconds); do { if (& $test) { return $true }; Start-Sleep 1 } while ((Get-Date) -lt $end); $false }
+
+# A checkout in use: its own layout, a login, the helper's and the login task, and the Claude hook.
+$old = 'C:\old\xeneon-edge'
+git clone -q . $old
+'{ "pages": [{ "name": "Mine", "items": [] }], "mouseLock": false }' | Set-Content "$old\edge-dashboard\layout.json"
+'{ "clientId": "1", "clientSecret": "x" }' | Set-Content "$old\discord-edge\helper\config.json"
+'{ "secret": 1 }' | Set-Content "$old\discord-edge\helper\token.json"
+& "$old\edge-helper\install-watchdog.ps1" | Out-Null
+& "$old\edge-dashboard\login-task.ps1" -On -Exe C:\Windows\System32\cmd.exe -AppDir "$old\edge-dashboard"
+node "$old\claude-edge\install-hooks.js" | Out-Null
+
+$env:EDGE_DISPLAY = 'primary'
+if ($UpdateDir) {
+  $env:EDGE_UPDATE_URL = 'http://127.0.0.1:9099/'
+  $web = Start-Process python -ArgumentList '-m', 'http.server', '9099', '--bind', '127.0.0.1', '--directory', $UpdateDir -PassThru -WindowStyle Hidden
+}
+Start-Process $Installer -ArgumentList '/S' -Wait
+$exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Edge Dashboard.exe' | Select-Object -First 1).FullName
+Check "installed ($exe)" $exe
+
+# First a setup that fails halfway (a login that can't be read): what ran before has to come back.
+$lock = [IO.File]::Open("$old\discord-edge\helper\token.json", 'Open', 'Read', 'None')
+Start-Process $exe
+Check 'failed setup is noticed' (Wait-For { (Test-Path "$app\setup.log") -and (Get-Content "$app\setup.log" -Raw) -match 'setup undo: exit 0' } 60)
+Check 'failed setup leaves no mark' (-not (Test-Path "$app\installed.json"))
+Check 'failed setup leaves the old helper task on' ((Get-ScheduledTask 'Edge Widget Helpers').State -ne 'Disabled' -and (Get-ScheduledTask 'Edge Widget Helpers').Actions[0].Arguments -like "*$old*")
+Get-Process 'Edge Dashboard' -ErrorAction SilentlyContinue | Stop-Process -Force
+$lock.Close()
+Start-Process $exe
+
+Check 'dashboard answers' (Wait-For { Get-Api http://127.0.0.1:6800/api/update } 120)
+Check 'helper answers' (Wait-For { Get-Api http://127.0.0.1:6795/state })
+foreach ($port in 6789, 6790, 6791, 6793, 6794, 6796) { Check "helper port $port" (Wait-For { Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue } 20) }
+$helperId = [int](Get-Content "$app\edge-helper\edge-helper.pid")
+Check 'helper uses the bundled Node' ((Get-Process -Id $helperId).Path -eq "$app\node\node.exe")
+Check 'layout came along' ((Get-Api http://127.0.0.1:6800/layout.json).pages[0].name -eq 'Mine')
+Check 'one helper runs' (@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*edge-helper*index.js*' }).Count -eq 1)
+Check 'login came along' (Test-Path "$app\discord-edge\helper\token.json")
+Check 'checkout left alone' ((Test-Path "$old\edge-dashboard\layout.json") -and -not (git -C $old status --short))
+Check 'helper task moved' ((Get-ScheduledTask 'Edge Widget Helpers').Actions[0].Arguments -like "*$app*")
+Check 'login task moved' (Wait-For { (Get-ScheduledTask 'Edge Dashboard').Actions[0].Execute.Trim('"') -eq $exe } 30)
+$hooks = Get-Content "$env:USERPROFILE\.claude\settings.json" -Raw
+Check 'hook moved' ($hooks.Contains('EdgeDashboard/claude-edge/hook.js') -and -not $hooks.Contains('xeneon-edge/claude-edge'))
+
+Add-Type @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class Win {
+  delegate bool Cb(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Cb cb, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  public static string[] Find(string title) { var r = new List<string>(); EnumWindows((h, l) => { var s = new StringBuilder(200); GetWindowText(h, s, 200);
+    if (IsWindowVisible(h) && s.ToString() == title) r.Add((GetWindowLong(h, -20) & 0x40080).ToString("X")); return true; }, IntPtr.Zero); return r.ToArray(); }
+}
+'@
+# 80 = tool window; 40000 = forced onto the taskbar
+$styles = [Win]::Find('Edge dashboard')
+Check "window stays off the taskbar (style: $styles)" ($styles.Count -eq 1 -and $styles[0] -eq '80')
+
+if ($UpdateDir) {
+  $h = @{ 'x-edge-dashboard' = '1' }
+  Invoke-RestMethod http://127.0.0.1:6800/api/update -Method Post -Headers $h -Body '{}' -ContentType application/json | Out-Null
+  Check 'update found' (Wait-For { (Get-Api http://127.0.0.1:6800/api/update).status -eq 'available' } 40)
+  Invoke-RestMethod http://127.0.0.1:6800/api/update -Method Post -Headers $h -Body '{}' -ContentType application/json | Out-Null
+  Check "updated to $NewVersion and restarted" (Wait-For { (Get-Api http://127.0.0.1:6800/api/update).current -eq $NewVersion } 180)
+  Check 'layout survived' ((Get-Api http://127.0.0.1:6800/layout.json).pages[0].name -eq 'Mine')
+  Check 'helper restarted' ((Wait-For { Get-Api http://127.0.0.1:6795/state }) -and [int](Get-Content "$app\edge-helper\edge-helper.pid") -ne $helperId)
+  Stop-Process -Id $web.Id
+}
+
+Get-Process 'Edge Dashboard' -ErrorAction SilentlyContinue | Stop-Process -Force
+$un = Get-ChildItem (Split-Path $exe) -Filter 'Uninstall*.exe' | Select-Object -First 1
+Start-Process $un.FullName -ArgumentList '/S' -Wait
+Check 'uninstall removes the tasks' (Wait-For { -not (Get-ScheduledTask 'Edge Widget Helpers', 'Edge Dashboard' -ErrorAction SilentlyContinue) } 40)
+Check 'uninstall stops the helper' (Wait-For { -not (Get-Api http://127.0.0.1:6795/state) } 20)
+Check 'uninstall keeps your files' (Test-Path "$app\edge-dashboard\layout.json")
+
+'--- setup.log'; Get-Content "$app\setup.log"; '--- dashboard.log'; Get-Content "$app\edge-dashboard\dashboard.log" -Tail 30
+if ($failed) { throw "$failed check(s) failed" }

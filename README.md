@@ -19,7 +19,7 @@ Custom iCUE widgets for the Corsair Xeneon Edge, the background helper that powe
 
 Each folder has its own README with details and settings.
 
-**Without iCUE:** `edge-dashboard/` runs all of these full-screen on the Edge in a small Electron window, with no iCUE at all. See its README.
+**Without iCUE:** install the **Edge Dashboard** from the [latest release](https://github.com/frankzotynia10/Xeneon-Edge-Widgets/releases/latest) and skip the setup below. `edge-dashboard/` runs all of these full-screen on the Edge in a small Electron window, with no iCUE at all. See its README.
 
 ## Requirements
 - **Windows 10 or 11** with a **Corsair Xeneon Edge**.

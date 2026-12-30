@@ -150,7 +150,17 @@ A Hue colour light turns red while you're muted, and goes back to how it was whe
 - **If the dashboard crashes while a light is red:** its old state is kept in `mute-lights.saved.json` and put back on the next start.
 - Local files (git-ignored): `mute-lights.json` (your choices) and `mute-lights.saved.json`.
 
-## Run it
+## Install it
+Download `Edge-Dashboard-Setup-*.exe` from the [latest release](https://github.com/frankzotynia10/Xeneon-Edge-Widgets/releases/latest) and run it. No admin, git or Node.js needed. It isn't signed, so Windows may warn the first time: choose **More info**, then **Run anyway**.
+
+- **Updates:** it looks for a new version every 4 hours. Tray → **⬆ Update available**, or the same button in Settings, installs it and starts the dashboard and the helper again. Nothing installs without that click.
+- **Coming from a git checkout:** the first start stops the old copy, brings along your layout, settings and logins, and points the scheduled tasks and the Claude hook at the installed files. The checkout itself isn't changed; once all is well you can delete it.
+- **Your files** are in `%LOCALAPPDATA%\EdgeDashboard`, in the same folders as in the repo (e.g. `discord-edge\helper\config.json`). Updates and uninstalling leave them there.
+- **Something wrong after an install?** See `setup.log` in that folder. A setup that fails puts back what was running before and tries again on the next start.
+
+**New release:** push a tag like `v1.4.0`. GitHub builds the installer, tests it on Windows (install over a checkout, update, uninstall) and publishes the release. Setting the same version in `installer/package.json` keeps test builds in step.
+
+## Run it from the repo
 ```powershell
 npm install
 npx electron . --dev

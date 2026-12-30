@@ -1,6 +1,6 @@
 # Discord Voice widget for Xeneon Edge
 
-> **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The `install-startup.ps1` steps below are only needed to run this helper on its own.
+> **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Two parts:
 - `helper/` - a small Node script that talks to the Discord desktop app over its local RPC pipe and serves voice state on `ws://localhost:6789`.
@@ -31,7 +31,9 @@ Two parts:
 3. You're the app owner, so you can use the RPC voice scopes without any Discord review.
 
 ## 2. Helper
-Requires Node 18+ (`node -v`).
+**With the installed Edge Dashboard**, the helper already runs. In `%LOCALAPPDATA%\EdgeDashboard\discord-edge\helper`, copy `config.example.json` to `config.json` and paste in the client ID and secret. Then restart the helper: sign out of Windows and back in, and approve Discord's prompt.
+
+**From the repo**, it requires Node 18+ (`node -v`):
 
 ```powershell
 cd helper
@@ -41,11 +43,7 @@ node index.js                          # first run in a visible window
 ```
 On the first run, Discord pops up an authorization prompt. Approve it. The token is saved to `token.json` and refreshes automatically after that.
 
-Once it works, Ctrl+C, then set it to run hidden at login:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install-startup.ps1
-```
-To remove it: `uninstall-startup.ps1`. Logs go to `helper\helper.log`.
+Once it works, press Ctrl+C. The [combined Edge helper](../edge-helper/README.md) runs it at login from then on. Logs go to `helper\helper.log`.
 
 ## 2b. Go Live button (one time)
 Discord's RPC has no "start stream" command, so the Go Live button has the helper press a Discord keybind for you.

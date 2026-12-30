@@ -1,6 +1,6 @@
 # Notifications widget for Xeneon Edge
 
-> **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The `install-startup.ps1` steps below are only needed to run this helper on its own.
+> **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Shows Windows notifications on the Edge, but only from the apps you pick.
 
@@ -18,15 +18,14 @@ Tap **Apps** on the widget. It lists every app on this PC that can send notifica
 Hiding a card on the widget doesn't remove it from Windows.
 
 ## Setup
-Requires Node 22.13+ (`node -v`). It uses Node's built-in SQLite.
+The installed Edge Dashboard already runs it, so there's nothing to do. From the repo, it requires Node 22.13+ (`node -v`). It uses Node's built-in SQLite.
 
 ```powershell
 cd helper
 npm install
 node index.js          # first run in a visible window to check it
-powershell -ExecutionPolicy Bypass -File .\install-startup.ps1   # run hidden at login
 ```
-To remove it: `uninstall-startup.ps1`. Logs go to `helper\helper.log`.
+The [combined Edge helper](../edge-helper/README.md) runs it at login. Logs go to `helper\helper.log`.
 
 Widget: double-click `notifications.icuewidget`, add **Notifications** to the Edge, and allow the `localhost:6791` permission when iCUE asks. In iCUE you can set the accent color and turn off message text (shows only who it's from).
 

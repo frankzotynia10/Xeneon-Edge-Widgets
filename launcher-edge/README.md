@@ -6,7 +6,7 @@ One-tap buttons for your apps and games, each with its real icon.
 - **Running dot:** a glowing dot under an app means it's open.
 
 ## Setup
-In iCUE, open the widget's settings. Pick apps for **Slot 1–16** from the dropdowns, which list the apps in your Start menu. Leave a slot on *(empty)* to skip it.
+Open the widget's settings, in iCUE or in the Edge Dashboard's settings window. Pick apps for **Slot 1–16** from the dropdowns, which list the apps in your Start menu. Leave a slot on *(empty)* to skip it.
 
 The buttons resize to the biggest size that fits the slot size and the number of apps you picked.
 
@@ -24,6 +24,15 @@ node build.js
 ```
 
 Then re-import `app-launcher.icuewidget`.
+
+**With the installed Edge Dashboard**, run this once to create the widget, and again after installing an app you want on it:
+
+```powershell
+cd $env:LOCALAPPDATA\EdgeDashboard
+.\node\node.exe launcher-edge\build.js
+```
+
+An error about `icuewidget` at the end is fine: that step only makes the package for iCUE. Then restart the dashboard: tray icon → **Quit**, and start **Edge Dashboard** from the Start menu. Pick the apps in tray → **Settings…** → **App Launcher**.
 
 ## How it works
 - `widget-src/` is the widget source. `build.js` fills in the slot dropdowns and writes `widget/` plus `app-launcher.icuewidget`. Edit `widget-src/`, not `widget/`.

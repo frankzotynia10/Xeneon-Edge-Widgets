@@ -25,7 +25,7 @@
     "directories": { "output": "dist" },
     "files": ["boot.js", "sync.js", "updater.js"],
     "extraResources": [{ "from": "stage", "to": "files" }],
-    "win": { "icon": "../edge-dashboard/resources/app.ico" },
+    "win": { "icon": "icon.png" },
     "nsis": {
       "oneClick": true,
       "perMachine": false,

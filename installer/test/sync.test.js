@@ -29,3 +29,10 @@ test('every git-ignored settings file is brought along', () => {
     .filter(l => l && !l.startsWith('#') && !/^(node_modules|\*\.|archive|reference|\.claude|BACKLOG|installer)/.test(l));
   for (const r of rules) assert.ok(YOURS.some(y => r.startsWith('**/helper/') ? y.endsWith(r.slice(2)) : y === r), r);
 });
+
+test('a copy that was cut short is done again', () => {
+  const old = dir({ 'edge-dashboard/layout.json': 'whole' }), to = dir({ 'edge-dashboard/layout.json.copying': 'who' });
+  bringYours(old, to);
+  assert.equal(read(to, 'edge-dashboard/layout.json'), 'whole');
+  assert.equal(read(to, 'edge-dashboard/layout.json.copying'), null);
+});

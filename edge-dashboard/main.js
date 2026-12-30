@@ -176,7 +176,8 @@ function updateAction() {
   if (!INSTALLED) return;
   if (updateState().status !== 'available') { INSTALLED.updater.check(); return; }
   // Put any red mute light back first, as Quit does.
-  INSTALLED.updater.install(async () => { restoredLights = true; await Promise.race([server.muteLights.stop(), new Promise(r => setTimeout(r, 3000))]).catch(() => {}); });
+  INSTALLED.updater.install(async () => { restoredLights = true; await Promise.race([server.muteLights.stop(), new Promise(r => setTimeout(r, 3000))]).catch(() => {}); },
+    () => { restoredLights = false; });
 }
 function updateLabel({ status, version, percent, error }) {
   if (status === 'available') return error ? `Update failed, try again (${version})` : `⬆ Update available (${version})`;

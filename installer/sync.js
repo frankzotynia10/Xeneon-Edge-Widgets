@@ -44,7 +44,11 @@ function bringYours(old, to) {
   for (const rel of YOURS) {
     const src = path.join(old, rel), dst = path.join(to, rel);
     if (!fs.existsSync(src) || fs.existsSync(dst)) continue;
-    fs.cpSync(src, dst, { recursive: true });
+    // Under another name first, so a copy that's cut short never passes for the real thing.
+    const tmp = `${dst}.copying`;
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.cpSync(src, tmp, { recursive: true });
+    fs.renameSync(tmp, dst);
     got.push(rel);
   }
   return got;

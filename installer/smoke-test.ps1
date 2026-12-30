@@ -26,6 +26,15 @@ if ($UpdateDir) {
 Start-Process $Installer -ArgumentList '/S' -Wait
 $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Edge Dashboard.exe' | Select-Object -First 1).FullName
 Check "installed ($exe)" $exe
+
+# First a setup that fails halfway (a login that can't be read): what ran before has to come back.
+$lock = [IO.File]::Open("$old\discord-edge\helper\token.json", 'Open', 'Read', 'None')
+Start-Process $exe
+Check 'failed setup is noticed' (Wait-For { (Test-Path "$app\setup.log") -and (Get-Content "$app\setup.log" -Raw) -match 'setup undo: exit 0' } 60)
+Check 'failed setup leaves no mark' (-not (Test-Path "$app\installed.json"))
+Check 'failed setup leaves the old helper task on' ((Get-ScheduledTask 'Edge Widget Helpers').State -ne 'Disabled' -and (Get-ScheduledTask 'Edge Widget Helpers').Actions[0].Arguments -like "*$old*")
+Get-Process 'Edge Dashboard' -ErrorAction SilentlyContinue | Stop-Process -Force
+$lock.Close()
 Start-Process $exe
 
 Check 'dashboard answers' (Wait-For { Get-Api http://127.0.0.1:6800/api/update } 120)
@@ -34,6 +43,7 @@ foreach ($port in 6789, 6790, 6791, 6793, 6794, 6796) { Check "helper port $port
 $helperId = [int](Get-Content "$app\edge-helper\edge-helper.pid")
 Check 'helper uses the bundled Node' ((Get-Process -Id $helperId).Path -eq "$app\node\node.exe")
 Check 'layout came along' ((Get-Api http://127.0.0.1:6800/layout.json).pages[0].name -eq 'Mine')
+Check 'one helper runs' (@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*edge-helper*index.js*' }).Count -eq 1)
 Check 'login came along' (Test-Path "$app\discord-edge\helper\token.json")
 Check 'checkout left alone' ((Test-Path "$old\edge-dashboard\layout.json") -and -not (git -C $old status --short))
 Check 'helper task moved' ((Get-ScheduledTask 'Edge Widget Helpers').Actions[0].Arguments -like "*$app*")

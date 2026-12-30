@@ -13,6 +13,7 @@ function Wait-For([scriptblock]$test, $seconds = 60) { $end = (Get-Date).AddSeco
 $old = 'C:\old\xeneon-edge'
 git clone -q . $old
 '{ "pages": [{ "name": "Mine", "items": [] }], "mouseLock": false }' | Set-Content "$old\edge-dashboard\layout.json"
+'{ "clientId": "1", "clientSecret": "x" }' | Set-Content "$old\discord-edge\helper\config.json"
 '{ "secret": 1 }' | Set-Content "$old\discord-edge\helper\token.json"
 & "$old\edge-helper\install-watchdog.ps1" | Out-Null
 & "$old\edge-dashboard\login-task.ps1" -On -Exe C:\Windows\System32\cmd.exe -AppDir "$old\edge-dashboard"

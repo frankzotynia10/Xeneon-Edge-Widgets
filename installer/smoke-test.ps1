@@ -62,11 +62,29 @@ public static class Win {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   public static string[] Find(string title) { var r = new List<string>(); EnumWindows((h, l) => { var s = new StringBuilder(200); GetWindowText(h, s, 200);
     if (IsWindowVisible(h) && s.ToString() == title) r.Add((GetWindowLong(h, -20) & 0x40080).ToString("X")); return true; }, IntPtr.Zero); return r.ToArray(); }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, int f);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  public static void Focus(IntPtr h) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); }
+  // Which comes first, front to back: the dashboard or the taskbar?
+  public static string First(string title) { IntPtr bar = FindWindow("Shell_TrayWnd", null), w = FindWindow(null, title); if (bar == IntPtr.Zero || w == IntPtr.Zero) return "missing";
+    int i = 0; for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && i++ < 5000; h = GetWindow(h, 2)) { if (h == w) return "dashboard"; if (h == bar) return "taskbar"; } return "missing"; }
 }
 '@
 # 80 = tool window; 40000 = forced onto the taskbar
 $styles = [Win]::Find('Edge dashboard')
 Check "window stays off the taskbar (style: $styles)" ($styles.Count -eq 1 -and $styles[0] -eq '80')
+
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 8 }
+$first = @()
+[Win]::Focus([Win]::FindWindow('Shell_TrayWnd', $null)); Start-Sleep 2; $first += [Win]::First('Edge dashboard')
+Get-Process explorer | Stop-Process -Force; Start-Sleep 7
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 6 }
+$first += [Win]::First('Edge dashboard')
+[Win]::Focus([Win]::FindWindow('Shell_TrayWnd', $null)); Start-Sleep 2; $first += [Win]::First('Edge dashboard')
+Check "dashboard stays in front of the taskbar, also after Explorer restarts (in front: $first)" (@($first | Where-Object { $_ -ne 'dashboard' }).Count -eq 0)
 
 if ($UpdateDir) {
   $h = @{ 'x-edge-dashboard' = '1' }

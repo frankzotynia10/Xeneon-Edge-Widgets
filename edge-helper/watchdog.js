@@ -20,7 +20,9 @@ const WIDGETS = [
   { name: 'Notifications', dir: path.join(ROOT, 'notifications-edge', 'helper'), port: 6791 },
   { name: 'System stats', dir: HOST_DIR, port: 6792, file: 'system.js' },
   { name: 'Teams', dir: path.join(ROOT, 'teams-edge', 'helper'), port: 6793 },
-  { name: 'App launcher', dir: path.join(ROOT, 'launcher-edge', 'helper'), port: 6794 }
+  { name: 'App launcher', dir: path.join(ROOT, 'launcher-edge', 'helper'), port: 6794 },
+  { name: 'Claude status', dir: path.join(ROOT, 'claude-edge', 'helper'), port: 6795 },
+  { name: 'Homelab', dir: path.join(ROOT, 'homelab-edge', 'helper'), port: 6796 }
 ];
 
 function log(msg) {

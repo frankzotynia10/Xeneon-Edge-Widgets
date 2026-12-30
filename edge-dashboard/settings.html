@@ -214,6 +214,15 @@ function nav() {
   n.append($('div', { class: 'spacer' }),
     $('button', { class: 'tool', onclick: importIcue }, 'Import from iCUE'),
     $('button', { class: 'tool', onclick: async () => { await fetch('/api/reload', { method: 'POST', headers: H, body: '{}' }); toast('Reloading the Edge'); } }, 'Reload widgets'));
+  if (update.supported) n.append($('button', { class: 'tool', id: 'update', title: `Version ${update.current}`, onclick: () => fetch('/api/update', { method: 'POST', headers: H, body: '{}' }) }, update.label));
+}
+
+// The update button follows what the app says (installed app only).
+let update = { supported: false };
+async function readUpdate() {
+  try { update = await (await fetch('/api/update')).json(); } catch { return; }
+  const b = document.getElementById('update');
+  if (b) b.textContent = update.label; else if (update.supported) nav();
 }
 
 async function importIcue() {
@@ -230,6 +239,8 @@ async function importIcue() {
     fetch('/api/sensors').then(r => r.json()).catch(() => null)]);
   current = new URLSearchParams(location.search).get('w') || (widgets[0] && widgets[0].id);
   nav(); render();
+  await readUpdate();
+  if (update.supported) new EventSource('/api/events').addEventListener('update', readUpdate);
 })();
 </script>
 </body>

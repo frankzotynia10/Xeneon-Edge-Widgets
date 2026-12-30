@@ -17,11 +17,14 @@ Your Claude Code sessions at a glance, so you can see from the Edge when one nee
 - **Setting:** turn off "Show what each session is doing" to hide the prompt line.
 
 ## Setup
-The widget is fed by a Claude Code hook. The easy way to add it:
+The widget is fed by a Claude Code hook. The easy way to add it, with the installed Edge Dashboard:
 
 ```powershell
-node claude-edge\install-hooks.js
+cd $env:LOCALAPPDATA\EdgeDashboard
+.\node\node.exe claude-edge\install-hooks.js
 ```
+
+From a checkout of the repo, run `node claude-edge\install-hooks.js` in its folder. The other commands on this page also run from whichever of the two folders you use; without Node.js installed, write `.\node\node.exe` for `node`.
 
 It adds the hooks to `%USERPROFILE%\.claude\settings.json` and keeps everything else in that file (the old copy is saved as `settings.json.bak`). To take them out again, run it with `--remove`. Only Claude Code sessions started afterwards show up.
 
@@ -29,15 +32,15 @@ Or by hand: add this to `%USERPROFILE%\.claude\settings.json`, merging it with a
 
 ```json
 "hooks": {
-  "SessionStart":     [{ "hooks": [{ "type": "command", "command": "node \"C:/Users/frank/dev/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
-  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"C:/Users/frank/dev/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
-  "Notification":     [{ "hooks": [{ "type": "command", "command": "node \"C:/Users/frank/dev/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
-  "Stop":             [{ "hooks": [{ "type": "command", "command": "node \"C:/Users/frank/dev/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
-  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "node \"C:/Users/frank/dev/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }]
+  "SessionStart":     [{ "hooks": [{ "type": "command", "command": "node \"C:/path/to/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
+  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"C:/path/to/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
+  "Notification":     [{ "hooks": [{ "type": "command", "command": "node \"C:/path/to/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
+  "Stop":             [{ "hooks": [{ "type": "command", "command": "node \"C:/path/to/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }],
+  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "node \"C:/path/to/xeneon-edge/claude-edge/hook.js\"", "timeout": 5 }] }]
 }
 ```
 
-Change the path if the repo lives somewhere else. Sessions started after the change show up. To turn it off, remove those lines.
+Put in the real path. This way needs Node.js installed. Sessions started after the change show up. To turn it off, remove those lines.
 
 ### Another Windows user on this PC
 If you also run Claude as another Windows user (started with "Run as"), their sessions can show too, with that user's name as a purple label on each row:
@@ -46,7 +49,7 @@ If you also run Claude as another Windows user (started with "Run as"), their se
 node claude-edge\install-hooks.js --user claude
 ```
 
-That user can't read this repo inside your profile, so the hook runs from a copy in `C:\ProgramData\claude-edge`. Run the command again after `hook.js` changes, to refresh the copy. `--user claude --remove` takes the hooks out of their settings again.
+That user can't read this repo inside your profile, so the hook runs from a copy in `C:\ProgramData\claude-edge`. It needs Node.js installed for all users. Run the command again after `hook.js` changes, to refresh the copy. `--user claude --remove` takes the hooks out of their settings again.
 
 ### Limits, context, steps and agents
 These come from a small Claude Code plugin, next to the hook (keep both; without the plugin the widget just shows the sessions). It needs a recent Claude Code; it was built on 2.1.358.
@@ -55,7 +58,7 @@ These come from a small Claude Code plugin, next to the hook (keep both; without
 claude plugin install edge-sessions --marketplace frankzotynia10/Xeneon-Edge-Widgets
 ```
 
-Restart the Edge helper once after updating this repo, and open a new Claude session. If Claude also runs as another Windows user, run the same command as that user. Each user's limits are shown separately, and only while they have a session open.
+Then open a new Claude session. Updating the Edge Dashboard also updates the plugin for your own Windows user. Anywhere else (another Windows user, another machine), run `claude plugin marketplace update xeneon-edge-widgets` and then `claude plugin update edge-sessions@xeneon-edge-widgets`. If Claude also runs as another Windows user, run the same command as that user. Each user's limits are shown separately, and only while they have a session open.
 
 ### Sessions on another machine
 Claude Code on another machine you can reach over SSH (Linux or Mac) can show here too, with the machine's name as a purple label. The PC keeps an SSH connection open that carries that machine's `localhost:6795` to the Edge helper, so nothing new listens on your network.

@@ -12,7 +12,7 @@ What it has:
 - **Mute lights:** a Hue light turns red while you're muted in Teams or Discord.
 - **Mouse lock:** keeps the mouse off the Edge, while touch still works.
 
-To start it at login, use the tray menu. To start it from the Start menu, see the shortcut steps under "Run it".
+To get it, see [Install it](#install-it). The installed app is in the Start menu and starts at login; you can turn that off in the tray menu.
 
 ## Pages
 Your pages are in `layout.json`. It's yours alone: git ignores it, and the first start makes it from `layout.example.json`. It can have several pages, each with its own layout. Ways to switch:
@@ -155,18 +155,20 @@ Download `Edge-Dashboard-Setup-*.exe` from the [latest release](https://github.c
 
 - **Updates:** it looks for a new version every 4 hours. Tray → **⬆ Update available**, or the same button in Settings, installs it and starts the dashboard and the helper again. Nothing installs without that click.
 - **Coming from a git checkout:** the first start stops the old copy, brings along your layout, settings and logins, and points the scheduled tasks and the Claude hook at the installed files. The checkout itself isn't changed; once all is well you can delete it.
+- **Start it by hand:** open **Edge Dashboard** from the Start menu. Starting it when it's already running does nothing.
 - **Your files** are in `%LOCALAPPDATA%\EdgeDashboard`, in the same folders as in the repo (e.g. `discord-edge\helper\config.json`). Updates and uninstalling leave them there.
 - **Something wrong after an install?** See `setup.log` in that folder. A setup that fails puts back what was running before and tries again on the next start.
 
-**New release:** push a tag like `v1.4.0`. GitHub builds the installer, tests it on Windows (install over a checkout, update, uninstall) and publishes the release. Setting the same version in `installer/package.json` keeps test builds in step.
+**New release:** merging a change doesn't update anyone's app; that takes a release. Push a tag like `v1.4.0`. GitHub builds the installer, tests it on Windows (install over a checkout, update, uninstall) and publishes the release. Setting the same version in `installer/package.json` keeps test builds in step.
 
 ## Run it from the repo
+For working on the code. It needs [Node.js](https://nodejs.org) 18 or newer and the Edge helper running (steps 1 to 3 under "Use them in iCUE instead" in the [main README](../README.md)). Quit the installed app first, because both use port 6800. In `edge-dashboard/`:
 ```powershell
 npm install
 npx electron . --dev
 ```
 - `--dev` opens a framed 1280×360 preview window on your main screen.
-- `npx electron .` pins a borderless window to the Edge. It finds the Edge as the 2560×720 display, and the window stays on top without taking focus, so tapping it never pulls focus out of a game.
+- `npx electron .` pins a borderless window to the Edge. It finds the Edge as the 2560×720 display, and the window stays on top without taking focus, so tapping it never pulls focus out of a game. It has no taskbar button, and it puts itself back in front of the taskbar twice a second, because Windows won't move the taskbar away for a window like this.
 - `node server.js` serves only the page, so you can open `http://127.0.0.1:6800/` in a browser.
 
 Close iCUE (or turn its Edge dashboard off) first, or the two will fight over the screen.
@@ -192,5 +194,6 @@ Run it in `edge-dashboard/`. Starting it when it's already running does nothing.
   - `plugins.Fpsdataprovider` polls `/api/fps` (from **`fps.js`**) every second and sends `fpsUpdated` / `fpsAvailabilityChanged`.
 - **`settings.json`** (git-ignored) holds per-widget values, keyed by widget id, e.g. `{ "discord": { "accentColor": "#5865F2" } }`.
 - **`main.js`** is the Electron window. It re-pins to the Edge when displays change.
+- **`installer/`** (next to this folder) builds the installed app: `boot.js` starts it, `sync.js` puts the files in your working folder and `updater.js` handles updates.
 
-The widgets still need the Edge helper running, as before.
+The widgets still need the Edge helper running. The installed app takes care of that.

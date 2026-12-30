@@ -1,6 +1,6 @@
 # Apple Music widget for Xeneon Edge
 
-> **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The `install-startup.ps1` steps below are only needed to run this helper on its own.
+> **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Two parts:
 - `helper/`: a small Node script that serves Apple Music to the widget on `ws://localhost:6790`. You don't need an Apple account or API key. It runs three hidden PowerShell bridges:
@@ -35,18 +35,14 @@ Works with the Apple Music app from the Microsoft Store.
 - Apple Music updates can rename buttons inside the app. If the star or the library stop working after an update, look for `controls:` lines in `helper.log`.
 
 ## 1. Helper
-Requires Node 18+ (`node -v`).
+The installed Edge Dashboard already runs it, so there's nothing to do. From the repo, it requires Node 18+ (`node -v`):
 
 ```powershell
 cd helper
 npm install
 node index.js        # first run in a visible window
 ```
-You should see `Now playing: ...` once Apple Music is playing. Then press Ctrl+C and set it to run hidden at login:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install-startup.ps1
-```
-To remove it: `uninstall-startup.ps1`. Logs go to `helper\helper.log`.
+You should see `Now playing: ...` once Apple Music is playing. Then press Ctrl+C. The [combined Edge helper](../edge-helper/README.md) runs it at login from then on. Logs go to `helper\helper.log`.
 
 `config.json` is optional; copy `config.example.json` to start. It holds the port, `bars` (visualizer bar count), `artworkLookup`, and `appMatch` (a regex on the Windows media app ID).
 

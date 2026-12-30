@@ -1,6 +1,6 @@
 # Xeneon Edge widgets
 
-Custom iCUE widgets for the Corsair Xeneon Edge, the background helper that powers them, and a set of World of Warcraft raid marker icons for Stream Deck.
+Widgets for the Corsair Xeneon Edge, with or without iCUE, the background helper that powers them, and a set of World of Warcraft raid marker icons for Stream Deck.
 
 | Widget | What it does | Folder |
 |---|---|---|
@@ -19,14 +19,27 @@ Custom iCUE widgets for the Corsair Xeneon Edge, the background helper that powe
 
 Each folder has its own README with details and settings.
 
-**Without iCUE:** install the **Edge Dashboard** from the [latest release](https://github.com/frankzotynia10/Xeneon-Edge-Widgets/releases/latest) and skip the setup below. `edge-dashboard/` runs all of these full-screen on the Edge in a small Electron window, with no iCUE at all. See its README.
+There are two ways to run them:
+- **Edge Dashboard** (recommended): a Windows app that shows all the widgets full-screen on the Edge, without iCUE. It has an installer and updates itself.
+- **iCUE:** import the widgets into iCUE and run the helper from this repo.
 
-## Requirements
-- **Windows 10 or 11** with a **Corsair Xeneon Edge**.
-- **iCUE 5.44 or newer**, or the **Edge dashboard** (`edge-dashboard/`) instead of iCUE. The Deck widget only runs on the dashboard.
-- **[Node.js](https://nodejs.org) 18 or newer**, used by the helper. Sensor Box works without it, except for system memory.
+## Install the Edge Dashboard
+You need Windows 10 or 11 and a Corsair Xeneon Edge. Node.js, git and admin rights aren't needed.
 
-## Setup
+1. Close iCUE, or turn off its Edge dashboard. The two would fight over the screen.
+2. Download `Edge-Dashboard-Setup-*.exe` from the [latest release](https://github.com/frankzotynia10/Xeneon-Edge-Widgets/releases/latest) and run it. It isn't signed, so Windows may warn: choose **More info**, then **Run anyway**.
+3. Set up the widgets that need it. Files you edit are in `%LOCALAPPDATA%\EdgeDashboard`, in the same folders as in this repo:
+   - **Discord:** your own Discord app's client ID and secret ([discord-edge/README.md](discord-edge/README.md))
+   - **Homelab:** your servers ([homelab-edge/README.md](homelab-edge/README.md))
+   - **Claude:** a Claude Code hook and plugin ([claude-edge/README.md](claude-edge/README.md))
+   - **App Launcher:** build it once from your Start menu ([launcher-edge/README.md](launcher-edge/README.md))
+   - **Garmin:** your fitness server's address, in the widget's settings ([garmin-edge/README.md](garmin-edge/README.md))
+
+The background helper is included and starts at login. For updates, right-click the tray icon and choose **Check for updates**. Layout, settings and everything else: [edge-dashboard/README.md](edge-dashboard/README.md).
+
+## Use them in iCUE instead
+You need **iCUE 5.44 or newer** and **[Node.js](https://nodejs.org) 18 or newer** for the helper (22.13 or newer for Notifications). Sensor Box works without the helper, except for system memory. Deck and Garmin only run on the Edge Dashboard.
+
 1. **Install the helper's dependencies.** In each of these folders, run `npm install`:
    - `discord-edge/helper`
    - `apple-music-edge/helper`
@@ -40,7 +53,6 @@ Each folder has its own README with details and settings.
 4. **Import the widgets.** In iCUE, import the `.icuewidget` files, either from the [latest release](https://github.com/frankzotynia10/Xeneon-Edge-Widgets/releases/latest) or from each widget folder.
    - **App Launcher:** first run `node build.js` in `launcher-edge/`. It fills the app dropdowns from your Start menu and creates `app-launcher.icuewidget`.
    - **Claude:** also add the Claude Code hook (`node claude-edge\install-hooks.js`, see [claude-edge/README.md](claude-edge/README.md)).
-   - **Without iCUE:** skip this step and run the Edge dashboard instead. It shows all the widgets, including the Deck. See [edge-dashboard/README.md](edge-dashboard/README.md).
 
 ## How it fits together
 A widget can't start programs or read other apps on its own. So one Node process, the **Edge helper** (`edge-helper/`), runs in the background, and the widgets talk to it over `localhost` WebSockets:
@@ -56,7 +68,7 @@ A widget can't start programs or read other apps on its own. So one Node process
 | Claude | 6795 |
 | Homelab | 6796 |
 
-- **Watchdog:** a scheduled task restarts the helper if it stops answering.
+- **Watchdog:** a scheduled task starts the helper at login and restarts it if it stops.
 - **Sleep cover:** the helper also provides an Edge "sleep cover", a dimmed wallpaper you toggle from a hotkey or Stream Deck. See [edge-helper/README.md](edge-helper/README.md).
 
 Folder layout: `widget/` is the iCUE widget source (HTML, manifest, translations) and `helper/` is that widget's part of the helper. Rebuild a package with `icuewidget package widget` in the widget's folder. For the App Launcher, edit `widget-src/` and run `node build.js`.
@@ -72,11 +84,14 @@ Folder layout: `widget/` is the iCUE widget source (HTML, manifest, translations
 The icons come as PNGs and as a Stream Deck icon pack. `SETUP.txt` is a keybind plan for WoW with the Xeneon Edge and Stream Deck. See [wow-streamdeck/README.md](wow-streamdeck/README.md).
 
 ## Privacy
-Everything stays on your PC.
-- **Network:** the helpers only listen on `localhost`. They only reach the internet for these features:
-  - Discord sign-in
+There is no account or cloud service behind this, and nothing is collected.
+- **Network:** the helpers only listen on `localhost`. These features go online:
+  - Discord sign-in and avatars
   - Apple Music album art lookups (can be turned off)
   - the optional Microsoft calendar
+  - weather, from Open-Meteo
+  - update checks and downloads from GitHub (Edge Dashboard)
+- **Your own network:** Homelab and Garmin talk to the servers you set up, and the Deck to your lights. If you connect another machine to the Claude widget, programs on that machine can read its session list.
 - **Local only:** secrets, sign-in tokens and per-PC settings are git-ignored and never leave your machine.
 
 This is a personal project, not affiliated with Corsair, Discord, Apple, Microsoft, Elgato or Blizzard.

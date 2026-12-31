@@ -11,6 +11,13 @@ Two parts:
 
 Works with the Apple Music app from the Microsoft Store.
 
+It also partly works with [apple-music-rust](https://github.com/cheditx/apple-music-rust):
+- **Works:** now playing, play/pause, previous/next, seeking, the visualizer and volume.
+- **Doesn't work:** favorite and the library, which use Apple's own window.
+- **Close Apple's app first.** With both open, the widget shows whichever Windows lists first.
+- **Leave its Bit-perfect setting off** if you want the visualizer. It takes the sound card for itself, so there is nothing to capture.
+- **Keep `apple-music-rust` in the file name.** That's how the helper finds it.
+
 ## What's on the widget
 - **Now playing:** artwork with a blurred background, title, artist and album. Tap or drag the progress bar to seek. Below that are favorite (star), previous, play/pause, next and a volume slider for Apple Music only (large sizes only).
 - **Visualizer:** bars along the bottom driven by the real audio. They only move while Apple Music is making sound.
@@ -32,6 +39,7 @@ Works with the Apple Music app from the Microsoft Store.
   - It's cached in `helper\art-cache`.
   - Apple allows about 20 lookups a minute, so new lists fill in gradually.
   - Set `"artworkLookup": false` in `config.json` to turn this off; rows then show a colored letter instead.
+- **Now-playing artwork** comes from the player. If none arrives within 3 seconds, the helper looks the song up in the same iTunes API, sending the artist and title. `"artworkLookup": false` turns that off too.
 - Apple Music updates can rename buttons inside the app. If the star or the library stop working after an update, look for `controls:` lines in `helper.log`.
 
 ## 1. Helper

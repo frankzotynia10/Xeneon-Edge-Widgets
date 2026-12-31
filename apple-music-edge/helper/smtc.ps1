@@ -1,7 +1,7 @@
 # Bridge to Windows' media session API (SMTC) for the Apple Music Edge helper.
 # Writes one JSON line to stdout whenever the Apple Music session changes.
-# Reads commands from stdin, one per line: play, pause, toggle, next, prev.
-param([string]$AppMatch = 'AppleMusic|iTunes')
+# Reads commands from stdin, one per line: play, pause, toggle, next, prev, seek <seconds>.
+param([string]$AppMatch = 'AppleMusic|iTunes|apple-music-rust')
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -69,6 +69,7 @@ $lastKey = $null
 $polls = 0
 $lastJson = $null
 $art = $null
+$artRetryAt = $null; $artTries = 0
 $stdin = New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
 $stdinTask = $stdin.ReadLineAsync()
 
@@ -80,12 +81,17 @@ while ($true) {
     $s = Find-Session
     if ($s) {
       try {
-        switch ($cmd.Trim()) {
+        $verb, $arg = $cmd.Trim() -split ' ', 2
+        switch ($verb) {
           'toggle' { $null = Await ($s.TryTogglePlayPauseAsync()) ([bool]) }
           'play'   { $null = Await ($s.TryPlayAsync()) ([bool]) }
           'pause'  { $null = Await ($s.TryPauseAsync()) ([bool]) }
           'next'   { $null = Await ($s.TrySkipNextAsync()) ([bool]) }
           'prev'   { $null = Await ($s.TrySkipPreviousAsync()) ([bool]) }
+          'seek'   {
+            # Windows counts in 100 ns ticks. The [double] cast always reads "." as the decimal point.
+            if (-not (Await ($s.TryChangePlaybackPositionAsync([long]([double]$arg * 1e7))) ([bool]))) { throw 'the player refused it' }
+          }
         }
       } catch { [Console]::Error.WriteLine("command $cmd failed: $($_.Exception.Message)") }
     }
@@ -109,6 +115,14 @@ while ($true) {
         # Apple Music sometimes publishes the title before the artwork; retry once shortly after.
         if (-not $art -and $p.Thumbnail) { Start-Sleep -Milliseconds 400; $art = Read-Thumbnail $p.Thumbnail }
         $lastKey = $key; $artChanged = $true
+        $artTries = 0; $artRetryAt = (Get-Date).AddSeconds(2)
+        if (-not $p.Thumbnail) { [Console]::Error.WriteLine("no artwork offered yet for $($p.Title)") }
+      } elseif (-not $art -and $p.Thumbnail -and $artTries -lt 2 -and (Get-Date) -ge $artRetryAt) {
+        # apple-music-rust hands over a web address, which can be slow. Only two tries: a failed one can hold up the buttons.
+        $artTries++
+        $art = Read-Thumbnail $p.Thumbnail
+        $artRetryAt = (Get-Date).AddSeconds(2)
+        if ($art) { $artChanged = $true }
       }
       $out = @{
         type = 'state'; active = $true

@@ -1655,6 +1655,29 @@ mod tests {
     }
 
     const NO_DEVICE: &str = "capture error: Element not found. (0x80070490)";
+    // Windows has no text for its sound errors: they go by their names (failure.rs).
+    const IN_USE: &str = "capture error: AUDCLNT_E_DEVICE_IN_USE (0x8889000A)";
+    const UNPLUGGED: &str = "AUDCLNT_E_DEVICE_INVALIDATED (0x88890004)";
+
+    #[test]
+    fn the_sample_lines_are_what_a_failed_call_to_windows_gives() {
+        use windows::Win32::Media::Audio::{AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_DEVICE_IN_USE};
+        // As the loop does it: the call's error becomes a Failure, and the line is made from that.
+        let why = |code: windows::core::HRESULT| {
+            let Failure(why) = windows::core::Error::from(code).into();
+            why
+        };
+        assert_eq!(
+            format!("capture error: {}", why(AUDCLNT_E_DEVICE_IN_USE)),
+            IN_USE
+        );
+        assert_eq!(why(AUDCLNT_E_DEVICE_INVALIDATED), UNPLUGGED);
+        // A device unplugged while it is read: never "capture error:  (0x88890004)".
+        assert_eq!(
+            format!("capture error: {}", why(AUDCLNT_E_DEVICE_INVALIDATED)),
+            "capture error: AUDCLNT_E_DEVICE_INVALIDATED (0x88890004)"
+        );
+    }
     const SECOND: Duration = Duration::from_secs(1);
 
     #[test]
@@ -1674,15 +1697,14 @@ mod tests {
     fn every_distinct_failure_is_written_once() {
         let start = Instant::now();
         let mut log = Log::new(Vec::new());
-        let in_use = "capture error: The device is in use. (0x8889000A)";
         let scan = "session scan failed: Element not found. (0x80070490)";
         for try_ in 0..100 {
             let now = start + 2 * try_ * SECOND;
-            for line in [NO_DEVICE, in_use, scan] {
+            for line in [NO_DEVICE, IN_USE, scan] {
                 log.failure(now, line, line);
             }
         }
-        assert_eq!(written(&log), [NO_DEVICE, in_use, scan]);
+        assert_eq!(written(&log), [NO_DEVICE, IN_USE, scan]);
     }
 
     #[test]
@@ -1711,20 +1733,20 @@ mod tests {
         for (i, level) in ["0.31", "0.32", "0.33"].iter().enumerate() {
             log.failure(
                 start + i as u32 * SECOND,
-                "command vol failed: gone (0x88890004)",
-                &format!("command 'vol {level}' failed: gone (0x88890004)"),
+                &format!("command vol failed: {UNPLUGGED}"),
+                &format!("command 'vol {level}' failed: {UNPLUGGED}"),
             );
         }
         log.failure(
             start,
-            "command mute failed: gone (0x88890004)",
-            "command 'mute 1' failed: gone (0x88890004)",
+            &format!("command mute failed: {UNPLUGGED}"),
+            &format!("command 'mute 1' failed: {UNPLUGGED}"),
         );
         assert_eq!(
             written(&log),
             [
-                "command 'vol 0.31' failed: gone (0x88890004)",
-                "command 'mute 1' failed: gone (0x88890004)"
+                "command 'vol 0.31' failed: AUDCLNT_E_DEVICE_INVALIDATED (0x88890004)",
+                "command 'mute 1' failed: AUDCLNT_E_DEVICE_INVALIDATED (0x88890004)"
             ]
         );
     }

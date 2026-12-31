@@ -11,6 +11,7 @@ function findNative(dir, exists) {
 }
 
 const RESTART_MS = 3000;     // a bridge that stopped is started again after this long
+const RELAUNCH_MS = 30000;   // a script that could not even be launched is tried again after this long
 const SHORT_RUN_MS = 10000;  // an exe that stops sooner than this didn't really run
 const SHORT_RUNS = 3;        // this many of those in a row, and the script takes over
 
@@ -33,7 +34,8 @@ function checkOptions(options) {
 // Decides what runs the media bridge each time it is started: edge-native.exe when it can, else smtc.ps1.
 // It starts nothing itself. The helper asks next() what to run, runs it, and reports back how that went:
 //   next()                   -> a run { via, file, args } to spawn now, or null while the helper is stopping
-//   launchFailed(run, error) -> the run never started: a run to spawn right away in its place, or null
+//   launchFailed(run, error) -> the run never started: a run to spawn right away in its place, or how many ms to
+//                               wait before asking next() again, or null while the helper is stopping
 //   exited(run, code)        -> the run stopped: how many ms to wait before asking next() again, or null
 // Everything that touches the PC is handed in, so tests can fake it: dir (the helper's folder), native
 // (config.native), appMatch, exists (is there a file at this path), log, stopping (is the helper shutting down).
@@ -64,8 +66,13 @@ function mediaBridgeChooser(options) {
 
   function launchFailed(run, error) {
     if (run.via !== 'edge-native') {
-      log(`Media bridge failed to launch via ${run.via}:`, error.message);
-      return null;
+      if (stopping()) {
+        log(`Media bridge failed to launch via ${run.via}:`, error.message);
+        return null;
+      }
+      // There is nothing else to run it with. One line per try, so two a minute at most.
+      log(`Media bridge failed to launch via ${run.via}, trying again in ${RELAUNCH_MS / 1000}s:`, error.message);
+      return RELAUNCH_MS;
     }
     scriptOnly = true;
     if (stopping()) {

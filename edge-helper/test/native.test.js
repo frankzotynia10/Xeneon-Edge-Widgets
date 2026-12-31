@@ -119,15 +119,50 @@ test('rule 4: after a failed launch the exe is never tried again', () => {
   assert.deepEqual(t.runs(1 * SECOND, 5), Array(5).fill('powershell'));
 });
 
-test('rule 4: a script that fails to launch is logged and nothing is started in its place', () => {
+test('rule 4: a script that fails to launch is logged and tried again after 30 seconds', () => {
   const t = setup({ files: [] });
-  assert.equal(t.chooser.launchFailed(t.chooser.next(), new Error('spawn powershell.exe ENOENT')), null);
-  assert.deepEqual(t.logs, ['Media bridge failed to launch via powershell: spawn powershell.exe ENOENT']);
+  // A wait, not a run: there is nothing else to start in its place.
+  assert.strictEqual(t.chooser.launchFailed(t.chooser.next(), new Error('spawn powershell.exe ENOENT')), 30000);
+  assert.deepEqual(t.logs, ['Media bridge failed to launch via powershell, trying again in 30s: spawn powershell.exe ENOENT']);
   // Also the script that took over from an exe that failed to launch.
   const both = setup();
   const instead = both.chooser.launchFailed(both.chooser.next(), new Error('spawn UNKNOWN'));
-  assert.equal(both.chooser.launchFailed(instead, new Error('spawn powershell.exe ENOENT')), null);
-  assert.equal(both.logs[1], 'Media bridge failed to launch via powershell: spawn powershell.exe ENOENT');
+  assert.strictEqual(both.chooser.launchFailed(instead, new Error('spawn powershell.exe ENOENT')), 30000);
+  assert.equal(both.logs[1], 'Media bridge failed to launch via powershell, trying again in 30s: spawn powershell.exe ENOENT');
+  assert.equal(both.logs.length, 2);
+});
+
+test('rule 4: a script that keeps failing to launch is tried every 30 seconds, forever, with one line per try', () => {
+  for (const files of [[], [INSTALLED]]) {
+    const t = setup({ files, native: files.length ? undefined : false });
+    if (files.length) t.chooser.launchFailed(t.chooser.next(), new Error('spawn UNKNOWN'));   // the exe is out
+    t.logs.length = 0;
+    for (let i = 0; i < 500; i++) {
+      const run = t.chooser.next();
+      assert.deepEqual(plan(run), ['powershell', 'powershell.exe', scriptArgs(APPLE)]);
+      assert.strictEqual(t.chooser.launchFailed(run, new Error('spawn powershell.exe ENOENT')), 30000);
+      t.time += 30000;
+    }
+    assert.equal(t.logs.length, 500);
+    assert.ok(t.logs.every(l => l === 'Media bridge failed to launch via powershell, trying again in 30s: spawn powershell.exe ENOENT'));
+    // Once it launches again it is the usual bridge, restarted after 3 seconds.
+    assert.deepEqual(t.run(60 * SECOND), { via: 'powershell', wait: 3000 });
+  }
+});
+
+test('rule 4: after a script that failed to launch, an exe that has appeared is picked up', () => {
+  const t = setup({ files: [] });
+  assert.strictEqual(t.chooser.launchFailed(t.chooser.next(), new Error('spawn powershell.exe ENOENT')), 30000);
+  t.files = [INSTALLED];
+  assert.deepEqual(plan(t.chooser.next()), ['edge-native', INSTALLED, exeArgs(APPLE)]);
+});
+
+test('rule 7: a script that fails to launch while the helper is stopping is not tried again', () => {
+  const t = setup({ files: [] });
+  const run = t.chooser.next();
+  t.stopping = true;
+  assert.strictEqual(t.chooser.launchFailed(run, new Error('spawn powershell.exe ENOENT')), null);
+  assert.deepEqual(t.logs, ['Media bridge failed to launch via powershell: spawn powershell.exe ENOENT']);
 });
 
 test('rule 5: an exe that exits is restarted after 3 seconds, with any exit code', () => {

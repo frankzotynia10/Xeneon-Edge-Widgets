@@ -206,13 +206,14 @@ function onBridgeState(s) {
 function startBridge(run = bridgeRuns.next()) {
   if (!run) return;   // the helper is stopping
   let child, over = false;
-  // Without a pid it never started. The exe is then replaced by the script right away.
+  // Without a pid it never started. The exe is then replaced by the script right away, and the script is tried again later.
   const neverStarted = e => {
     if (over) return;
     over = true;
     if (bridge === child) bridge = null;
     const instead = bridgeRuns.launchFailed(run, e);
-    if (instead) startBridge(instead);
+    if (typeof instead === 'number') setTimeout(startBridge, instead);
+    else if (instead) startBridge(instead);
   };
   try {
     child = spawn(run.file, run.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });

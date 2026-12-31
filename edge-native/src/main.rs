@@ -7,6 +7,7 @@
 // smtc reports the player's state from Windows' media controls and passes commands on to it, like
 // apple-music-edge/helper/smtc.ps1. Exit codes: 0 = stdin closed, 1 = could not start, 2 = bad arguments.
 
+mod failure;
 mod sendkeys;
 mod smtc;
 mod text;

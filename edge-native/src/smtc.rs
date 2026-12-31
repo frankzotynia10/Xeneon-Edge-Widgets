@@ -490,6 +490,16 @@ fn read_bytes(from: &IInputStream, count: u32) -> Result<Vec<u8>, Failure> {
     Ok(bytes)
 }
 
+/// JPEG has no transparency, so the alpha channel is dropped. A fully transparent pixel can hide any colour:
+/// it becomes black, which is what smtc.ps1 makes of it. `pixels` is BGRA with straight alpha.
+fn blacken_transparent(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        if pixel[3] == 0 {
+            pixel[..3].fill(0);
+        }
+    }
+}
+
 /// Apple Music hands over ~800 KB artwork; Windows' own imaging shrinks it so the widget gets a small JPEG in a
 /// data URL.
 fn encode_artwork(source: &IRandomAccessStreamWithContentType) -> Result<String, Failure> {
@@ -503,7 +513,7 @@ fn encode_artwork(source: &IRandomAccessStreamWithContentType) -> Result<String,
     scale.SetScaledWidth(side)?;
     scale.SetScaledHeight(side)?;
     scale.SetInterpolationMode(BitmapInterpolationMode::Fant)?;
-    let pixels = wait(decoder.GetPixelDataTransformedAsync(
+    let mut pixels = wait(decoder.GetPixelDataTransformedAsync(
         BitmapPixelFormat::Bgra8,
         BitmapAlphaMode::Straight,
         &scale,
@@ -511,6 +521,7 @@ fn encode_artwork(source: &IRandomAccessStreamWithContentType) -> Result<String,
         ColorManagementMode::DoNotColorManage,
     ))?
     .DetachPixelData()?;
+    blacken_transparent(&mut pixels);
 
     let jpeg = InMemoryRandomAccessStream::new()?;
     let options = BitmapPropertySet::new()?;
@@ -524,7 +535,6 @@ fn encode_artwork(source: &IRandomAccessStreamWithContentType) -> Result<String,
         &jpeg,
         &options,
     ))?;
-    // JPEG has no transparency: the alpha channel is dropped.
     encoder.SetPixelData(
         BitmapPixelFormat::Bgra8,
         BitmapAlphaMode::Ignore,
@@ -1205,6 +1215,26 @@ mod tests {
         assert_ne!(red, fingerprint(5, &[1, 2, 3, 4]));
         assert_ne!(fingerprint(0, &[]), fingerprint(1, &[0]));
         assert_ne!(fingerprint(1, &[0]), fingerprint(2, &[0, 0]));
+    }
+
+    #[test]
+    fn a_fully_transparent_pixel_becomes_black() {
+        // BGRA: transparent white, half-transparent red, opaque blue, transparent black.
+        let mut pixels = [255, 255, 255, 0, 0, 0, 255, 128, 255, 0, 0, 255, 0, 0, 0, 0];
+        blacken_transparent(&mut pixels);
+        assert_eq!(
+            pixels,
+            [0, 0, 0, 0, 0, 0, 255, 128, 255, 0, 0, 255, 0, 0, 0, 0]
+        );
+        // Barely visible is not transparent.
+        let mut faint = [255, 255, 255, 1];
+        blacken_transparent(&mut faint);
+        assert_eq!(faint, [255, 255, 255, 1]);
+        // Bytes that are not a whole pixel are left alone.
+        let mut odd = [9, 9, 9, 0, 7, 7, 0];
+        blacken_transparent(&mut odd);
+        assert_eq!(odd, [0, 0, 0, 0, 7, 7, 0]);
+        blacken_transparent(&mut []);
     }
 
     const RED: Fingerprint = Fingerprint {

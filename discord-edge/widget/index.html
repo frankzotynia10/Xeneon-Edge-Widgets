@@ -109,8 +109,9 @@
   .fav.add { align-items: center; justify-content: center; color: var(--muted); border: .35vh dashed var(--panel3); background: transparent; flex: 0 0 auto; padding: 1.6vh 3vh; }
   .fav.add svg { width: 5vh; height: 5vh; }
   .stack { display: inline-flex; }
-  .stack img { width: 3.2vh; height: 3.2vh; border-radius: 50%; border: .3vh solid var(--panel2); margin-left: -1vh; background: var(--panel3); object-fit: cover; }
-  .stack img:first-child { margin-left: 0; }
+  .stack img, .stack .ph { width: 3.2vh; height: 3.2vh; border-radius: 50%; border: .3vh solid var(--panel2); margin-left: -1vh; background: var(--panel3); object-fit: cover; }
+  .stack .ph { display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--text, #fff); font-size: 1.6vh; font-weight: 700; line-height: 1; }
+  .stack > :first-child { margin-left: 0; }
 
   /* ---------- side panel: channels / feed / alerts ---------- */
   #side, #side2 { display: none; flex-direction: column; overflow: hidden; }
@@ -420,10 +421,25 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, err ? 3500 : 2000);
   }
   function hideToast() { clearTimeout(toastTimer); $('toast').classList.remove('on'); }
+  // A picture that won't load (or a person with no link at all) shows as their initial, like the big member list does.
+  var badAv = {}; // picture links that failed, so the next redraw goes straight to the initial
   function stackHtml(members, max) {
     if (!members || !members.length) return '';
-    return '<span class="stack">' + members.slice(0, max || 4).map(function (m) { return '<img src="' + esc(m.avatar) + '" alt="" />'; }).join('') + '</span>';
+    return '<span class="stack">' + members.slice(0, max || 4).map(function (m) {
+      var initial = esc((m.name || '?').charAt(0).toUpperCase());
+      if (!m.avatar || badAv[m.avatar]) return '<span class="ph">' + initial + '</span>';
+      return '<img src="' + esc(m.avatar) + '" data-initial="' + initial + '" alt="" />';
+    }).join('') + '</span>';
   }
+  // The stacks are redrawn as HTML text, so one listener covers them all (error events don't bubble: capture).
+  document.addEventListener('error', function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.parentNode || !img.parentNode.classList.contains('stack')) return;
+    badAv[img.getAttribute('src')] = true;
+    var ph = document.createElement('span');
+    ph.className = 'ph'; ph.textContent = img.getAttribute('data-initial') || '?';
+    img.parentNode.replaceChild(ph, img);
+  }, true);
 
   // ---------- main render ----------
   function setEmpty(main, sub) {
@@ -499,7 +515,7 @@
         el = $('tpl-member').content.firstElementChild.cloneNode(true);
         el.dataset.id = m.id;
         var img = el.querySelector('.avatar');
-        img.onerror = function () { img.style.visibility = 'hidden'; };
+        img.onerror = function () { badAv[img.getAttribute('src')] = true; img.style.visibility = 'hidden'; };
         el.addEventListener('click', function () { openPop(el.dataset.id); });
       }
       delete existing[m.id];
@@ -507,7 +523,9 @@
       var mDeaf = isSelf ? deaf : m.deaf;
       var mMute = isSelf ? (mute || deaf) : (m.mute || m.deaf);
       var img2 = el.querySelector('.avatar');
-      if (img2.getAttribute('src') !== m.avatar) img2.setAttribute('src', m.avatar);
+      var src = m.avatar || ''; // no link, or one that failed before: the initial under the picture shows instead
+      if ((img2.getAttribute('src') || '') !== src) { if (src) img2.setAttribute('src', src); else img2.removeAttribute('src'); }
+      img2.style.visibility = src && !badAv[src] ? '' : 'hidden';
       el.querySelector('.name').textContent = m.name;
       el.querySelector('.initial').textContent = (m.name || '?').charAt(0).toUpperCase();
       el.classList.toggle('speaking', !!m.speaking && !mMute && !m.localMute);

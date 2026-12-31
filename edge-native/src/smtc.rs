@@ -28,7 +28,8 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
 };
 use windows::Storage::Streams::{
-    DataReader, IRandomAccessStreamReference, InMemoryRandomAccessStream,
+    DataReader, IInputStream, IRandomAccessStreamReference, IRandomAccessStreamWithContentType,
+    InMemoryRandomAccessStream,
 };
 
 use crate::text::{base64, push_json_string, seconds};
@@ -56,6 +57,8 @@ const ART_SECOND_LOOK: Duration = Duration::from_millis(400);
 /// the buttons.
 const ART_RETRIES: u8 = 2;
 const ART_RETRY_GAP: Duration = Duration::from_secs(2);
+/// At most this much of a thumbnail is read to tell it from another one.
+const ART_PRINT_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Parses the arguments after `smtc` into the names to look for. Pure: no WinRT calls.
 pub fn parse_args<I: Iterator<Item = String>>(mut args: I) -> Result<Vec<String>, String> {
@@ -256,8 +259,129 @@ impl ArtRetry {
     }
 
     fn tried(&mut self, now: Instant) {
-        self.tries += 1;
+        self.tries = self.tries.saturating_add(1);
         self.not_before = now + ART_RETRY_GAP;
+    }
+}
+
+/// Tells one thumbnail from another without decoding it: its size and a hash (FNV-1a) of its bytes.
+#[derive(Debug, PartialEq, Clone, Copy)]
+struct Fingerprint {
+    size: u64,
+    hash: u64,
+}
+
+/// `size` is the whole thumbnail's, `bytes` what was read of it.
+fn fingerprint(size: u64, bytes: &[u8]) -> Fingerprint {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for &byte in bytes {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Fingerprint { size, hash }
+}
+
+/// What a look at a thumbnail found.
+#[derive(Debug, PartialEq, Clone)]
+enum Seen {
+    /// The thumbnail that the artwork that went out was made from. It was not decoded again.
+    Known,
+    /// Another picture: what tells it apart, and the picture as a small JPEG in a data URL.
+    Picture(Fingerprint, String),
+    /// Nothing to show: the thumbnail is empty or could not be read.
+    Nothing,
+}
+
+/// The artwork that went out for the track being shown, and the rule for looking at its thumbnail again.
+/// Pure: Bridge::read does the looking and hands in what it saw.
+#[derive(Debug, PartialEq, Clone)]
+struct Cover {
+    /// What went out. None is "art":null.
+    art: Option<String>,
+    /// The thumbnail `art` was made from.
+    print: Option<Fingerprint>,
+    /// Whether the player offered a thumbnail at the last look.
+    offered: bool,
+    /// Counts the looks at this track's thumbnail that found nothing to show.
+    retry: ArtRetry,
+}
+
+impl Cover {
+    /// Without a player, and before the first look.
+    fn none(now: Instant) -> Self {
+        Self::of_new_track(Seen::Nothing, false, now)
+    }
+
+    /// A track that just started: what its first look found goes out, also when that is nothing.
+    fn of_new_track(seen: Seen, offered: bool, now: Instant) -> Self {
+        let (print, art) = match seen {
+            Seen::Picture(print, art) => (Some(print), Some(art)),
+            Seen::Known | Seen::Nothing => (None, None),
+        };
+        Self {
+            art,
+            print,
+            offered,
+            retry: ArtRetry::after_track_change(now),
+        }
+    }
+
+    /// Whether to look at the thumbnail again while the track stays the same. `announced`: the player reported
+    /// new media properties since the last look.
+    /// - With artwork: only when the player announced something. It may have published the new title first and
+    ///   the new picture after it, and then the previous track's picture went out.
+    /// - Without artwork: right away when a thumbnail is offered that was not there at the last look, else when
+    ///   the next try is due.
+    ///
+    /// Never without a thumbnail, and never after ART_RETRIES looks at this track that found nothing: such a
+    /// look can hold up the buttons and writes a line to the log.
+    fn look_again(&mut self, offered: bool, announced: bool, now: Instant) -> bool {
+        let newly_offered = offered && !self.offered;
+        self.offered = offered;
+        if self.art.is_some() {
+            announced && offered && self.retry.tries < ART_RETRIES
+        } else {
+            (newly_offered && self.retry.wanted(false, offered))
+                || self.retry.due(false, offered, now)
+        }
+    }
+
+    /// Whether a thumbnail has to be decoded: not when it is the one that `art` was made from.
+    fn is_known(&self, print: Fingerprint) -> bool {
+        self.print == Some(print)
+    }
+
+    /// Takes in what another look at the same track's thumbnail found. True when a line with the artwork has to
+    /// go out: only for a picture that differs from the one that went out. Finding nothing never takes away
+    /// artwork that went out.
+    fn seen_again(&mut self, seen: Seen, now: Instant) -> bool {
+        match seen {
+            Seen::Known => false,
+            Seen::Nothing => {
+                self.retry.tried(now);
+                false
+            }
+            Seen::Picture(print, art) => {
+                let differs = self.art.as_deref() != Some(art.as_str());
+                self.print = Some(print);
+                self.art = Some(art);
+                differs
+            }
+        }
+    }
+
+    /// When the main loop has to wake up for another try at the artwork, if one is still to come.
+    fn wake_at(&self) -> Option<Instant> {
+        self.retry.wake_at(self.art.is_some(), self.offered)
+    }
+}
+
+/// When to look again without being told to: for the safety net, or sooner for another try at the artwork.
+fn next_look_at(now: Instant, last_read_failed: bool, art_wake: Option<Instant>) -> Instant {
+    let safety_net = now + SAFETY_NET;
+    // Not after a failed read: its try would stay due, and the loop would spin.
+    match art_wake {
+        Some(at) if !last_read_failed => safety_net.min(at.max(now)),
+        _ => safety_net,
     }
 }
 
@@ -320,24 +444,57 @@ fn wait_for_action(action: &IAsyncAction, timeout: Duration) -> Result<(), Failu
     Ok(action.GetResults()?)
 }
 
-/// The thumbnail as a small JPEG in a data URL, or None when there is none. A failure goes to stderr.
-fn read_artwork(thumbnail: &IRandomAccessStreamReference) -> Option<String> {
-    match encode_artwork(thumbnail) {
-        Ok(art) => art,
-        Err(Failure(why)) => {
-            write_line(io::stderr(), &format!("artwork failed: {why}"));
-            None
+/// Looks at a thumbnail. `known` says which one need not be decoded again. A failure goes to stderr.
+fn see_artwork(
+    thumbnail: &IRandomAccessStreamReference,
+    known: impl Fn(Fingerprint) -> bool,
+) -> Seen {
+    let seen = (|| -> Result<Seen, Failure> {
+        let Some((source, print)) = open_thumbnail(thumbnail)? else {
+            return Ok(Seen::Nothing);
+        };
+        if known(print) {
+            return Ok(Seen::Known);
         }
-    }
+        Ok(Seen::Picture(print, encode_artwork(&source)?))
+    })();
+    seen.unwrap_or_else(|Failure(why)| {
+        write_line(io::stderr(), &format!("artwork failed: {why}"));
+        Seen::Nothing
+    })
 }
 
-/// Apple Music hands over ~800 KB artwork; Windows' own imaging shrinks it so the widget gets a small JPEG.
-fn encode_artwork(thumbnail: &IRandomAccessStreamReference) -> Result<Option<String>, Failure> {
+/// Opens a thumbnail and reads what tells it from another one. None when it is empty.
+fn open_thumbnail(
+    thumbnail: &IRandomAccessStreamReference,
+) -> Result<Option<(IRandomAccessStreamWithContentType, Fingerprint)>, Failure> {
     let source = wait(thumbnail.OpenReadAsync())?;
-    if source.Size()? == 0 {
+    let size = source.Size()?;
+    if size == 0 {
         return Ok(None);
     }
-    let decoder = wait(BitmapDecoder::CreateAsync(&source))?;
+    // The cap fits in a u32.
+    let bytes = read_bytes(
+        &source.GetInputStreamAt(0)?,
+        size.min(ART_PRINT_BYTES) as u32,
+    )?;
+    Ok(Some((source, fingerprint(size, &bytes))))
+}
+
+/// The first `count` bytes of a stream, or all of it when it is shorter.
+fn read_bytes(from: &IInputStream, count: u32) -> Result<Vec<u8>, Failure> {
+    let reader = DataReader::CreateDataReader(from)?;
+    let loaded = wait(reader.LoadAsync(count))?;
+    let mut bytes = vec![0u8; loaded.min(count) as usize];
+    reader.ReadBytes(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Apple Music hands over ~800 KB artwork; Windows' own imaging shrinks it so the widget gets a small JPEG in a
+/// data URL.
+fn encode_artwork(source: &IRandomAccessStreamWithContentType) -> Result<String, Failure> {
+    source.Seek(0)?;
+    let decoder = wait(BitmapDecoder::CreateAsync(source))?;
     let side = art_side(decoder.PixelWidth()?, decoder.PixelHeight()?);
     if side == 0 {
         return Err(Failure("the image is empty".into()));
@@ -380,11 +537,8 @@ fn encode_artwork(thumbnail: &IRandomAccessStreamReference) -> Result<Option<Str
     wait_for_action(&encoder.FlushAsync()?, CALL_TIMEOUT)?;
 
     let size = u32::try_from(jpeg.Size()?).map_err(|_| "the JPEG is too large".to_string())?;
-    let reader = DataReader::CreateDataReader(&jpeg.GetInputStreamAt(0)?)?;
-    let loaded = wait(reader.LoadAsync(size))?;
-    let mut bytes = vec![0u8; loaded.min(size) as usize];
-    reader.ReadBytes(&mut bytes)?;
-    Ok(Some(format!("data:image/jpeg;base64,{}", base64(&bytes))))
+    let bytes = read_bytes(&jpeg.GetInputStreamAt(0)?, size)?;
+    Ok(format!("data:image/jpeg;base64,{}", base64(&bytes)))
 }
 
 enum Message {
@@ -402,15 +556,23 @@ enum Message {
 struct Notifier {
     to_main: Sender<Message>,
     waiting: Arc<AtomicBool>,
+    /// Set when the player announces new media properties (title, artwork and so on), until the main thread
+    /// takes it.
+    media: Arc<AtomicBool>,
 }
 
 impl Notifier {
+    /// `media`: whether this is the handler for a player's media properties.
     fn handler<S: RuntimeType + 'static, A: RuntimeType + 'static>(
         &self,
+        media: bool,
     ) -> TypedEventHandler<S, A> {
         let notifier = self.clone();
         // Windows calls this on a thread of its own.
         TypedEventHandler::new(move |_, _| {
+            if media {
+                notifier.media.store(true, Ordering::SeqCst);
+            }
             if !notifier.waiting.swap(true, Ordering::SeqCst) {
                 let _ = notifier.to_main.send(Message::Changed);
             }
@@ -436,9 +598,9 @@ impl Watched {
             playback: None,
             timeline: None,
         };
-        watched.media = Some(session.MediaPropertiesChanged(&notifier.handler())?);
-        watched.playback = Some(session.PlaybackInfoChanged(&notifier.handler())?);
-        watched.timeline = Some(session.TimelinePropertiesChanged(&notifier.handler())?);
+        watched.media = Some(session.MediaPropertiesChanged(&notifier.handler(true))?);
+        watched.playback = Some(session.PlaybackInfoChanged(&notifier.handler(false))?);
+        watched.timeline = Some(session.TimelinePropertiesChanged(&notifier.handler(false))?);
         Ok(watched)
     }
 }
@@ -464,10 +626,9 @@ struct Bridge {
     watched: Option<Watched>,
     /// The track the artwork below belongs to.
     track: Option<String>,
-    art: Option<String>,
-    /// Whether the player offered a thumbnail when it was last asked.
-    art_offered: bool,
-    art_retry: ArtRetry,
+    cover: Cover,
+    /// The player announced new media properties, and its thumbnail has not been looked at since.
+    announced: bool,
     /// The last line sent, without its artwork.
     last_line: Option<String>,
     /// The last failed read, so that one that keeps failing is reported once.
@@ -481,18 +642,18 @@ impl Bridge {
         let notifier = Notifier {
             to_main,
             waiting: Arc::new(AtomicBool::new(false)),
+            media: Arc::new(AtomicBool::new(false)),
         };
         // Never removed: it is needed for as long as the process runs.
-        manager.SessionsChanged(&notifier.handler())?;
+        manager.SessionsChanged(&notifier.handler(false))?;
         Ok(Self {
             manager,
             names: names.to_vec(),
             notifier,
             watched: None,
             track: None,
-            art: None,
-            art_offered: false,
-            art_retry: ArtRetry::after_track_change(Instant::now()),
+            cover: Cover::none(Instant::now()),
+            announced: false,
             last_line: None,
             last_failure: None,
         })
@@ -545,13 +706,17 @@ impl Bridge {
         }
     }
 
-    /// Reads the player's state, and its artwork when the track changed. The bool says whether the artwork changed.
+    /// Reads the player's state, and its artwork when the track changed or its thumbnail is worth another look.
+    /// The bool says whether the artwork changed.
     fn read(&mut self) -> Result<(Option<Playing>, bool), Failure> {
+        // Taken before the player is asked: what is announced from here on is for the next look. It is kept when
+        // this read fails.
+        self.announced |= self.notifier.media.swap(false, Ordering::SeqCst);
         let Some(session) = self.find_session()? else {
             self.watched = None;
             self.track = None;
-            self.art = None;
-            self.art_offered = false;
+            self.cover = Cover::none(Instant::now());
+            self.announced = false;
             return Ok((None, false));
         };
         if self.watched.as_ref().map(|watched| &watched.session) != Some(&session) {
@@ -582,17 +747,19 @@ impl Bridge {
 
         // No thumbnail comes through as an error.
         let thumbnail = properties.Thumbnail().ok();
+        let announced = std::mem::take(&mut self.announced);
         let key = playing.track_key();
         let mut art_changed = false;
         if self.track.as_deref() != Some(key.as_str()) {
-            self.art = thumbnail.as_ref().and_then(read_artwork);
-            if self.art.is_none() && thumbnail.is_some() {
+            let look = |thumbnail| see_artwork(thumbnail, |_| false);
+            let mut seen = thumbnail.as_ref().map_or(Seen::Nothing, look);
+            if seen == Seen::Nothing && thumbnail.is_some() {
                 thread::sleep(ART_SECOND_LOOK);
-                self.art = thumbnail.as_ref().and_then(read_artwork);
+                seen = thumbnail.as_ref().map_or(Seen::Nothing, look);
             }
             self.track = Some(key);
+            self.cover = Cover::of_new_track(seen, thumbnail.is_some(), Instant::now());
             art_changed = true;
-            self.art_retry = ArtRetry::after_track_change(Instant::now());
             if thumbnail.is_none() {
                 write_line(
                     io::stderr(),
@@ -600,14 +767,15 @@ impl Bridge {
                 );
             }
         } else if self
-            .art_retry
-            .due(self.art.is_some(), thumbnail.is_some(), Instant::now())
+            .cover
+            .look_again(thumbnail.is_some(), announced, Instant::now())
         {
-            self.art = thumbnail.as_ref().and_then(read_artwork);
-            self.art_retry.tried(Instant::now());
-            art_changed = self.art.is_some();
+            // look_again says no without a thumbnail.
+            if let Some(thumbnail) = &thumbnail {
+                let seen = see_artwork(thumbnail, |print| self.cover.is_known(print));
+                art_changed = self.cover.seen_again(seen, Instant::now());
+            }
         }
-        self.art_offered = thumbnail.is_some();
         Ok((Some(playing), art_changed))
     }
 
@@ -632,7 +800,11 @@ impl Bridge {
             return Ok(());
         }
         let sent = if art_changed && playing.is_some() {
-            let art = self.art.as_deref().map_or(ArtField::None, ArtField::Url);
+            let art = self
+                .cover
+                .art
+                .as_deref()
+                .map_or(ArtField::None, ArtField::Url);
             try_write_line(io::stdout(), &state_line(playing.as_ref(), art))
         } else {
             try_write_line(io::stdout(), &line)
@@ -641,17 +813,8 @@ impl Bridge {
         sent
     }
 
-    /// When to look again without being told to: for the safety net, or sooner for another try at the artwork.
     fn next_look(&self, now: Instant) -> Instant {
-        let safety_net = now + SAFETY_NET;
-        // Not after a failed read: its try would stay due, and the loop would spin.
-        if self.last_failure.is_some() {
-            return safety_net;
-        }
-        match self.art_retry.wake_at(self.art.is_some(), self.art_offered) {
-            Some(at) => safety_net.min(at.max(now)),
-            None => safety_net,
-        }
+        next_look_at(now, self.last_failure.is_some(), self.cover.wake_at())
     }
 }
 
@@ -1030,6 +1193,229 @@ mod tests {
         // And nothing to wake up for, so a track without artwork costs nothing.
         assert_eq!(retry.wake_at(true, true), None);
         assert_eq!(retry.wake_at(false, false), None);
+    }
+
+    #[test]
+    fn a_fingerprint_tells_thumbnails_apart() {
+        let red = fingerprint(4, &[1, 2, 3, 4]);
+        assert_eq!(red, fingerprint(4, &[1, 2, 3, 4]));
+        assert_ne!(red, fingerprint(4, &[1, 2, 3, 5]));
+        assert_ne!(red, fingerprint(4, &[2, 1, 3, 4]));
+        // Two large ones that begin the same differ in size.
+        assert_ne!(red, fingerprint(5, &[1, 2, 3, 4]));
+        assert_ne!(fingerprint(0, &[]), fingerprint(1, &[0]));
+        assert_ne!(fingerprint(1, &[0]), fingerprint(2, &[0, 0]));
+    }
+
+    const RED: Fingerprint = Fingerprint {
+        size: 4002,
+        hash: 1,
+    };
+    const BLUE: Fingerprint = Fingerprint {
+        size: 3978,
+        hash: 2,
+    };
+
+    fn picture(print: Fingerprint, art: &str) -> Seen {
+        Seen::Picture(print, art.to_string())
+    }
+
+    #[test]
+    fn a_new_track_goes_out_with_what_its_first_look_found() {
+        let now = Instant::now();
+        let cover = Cover::of_new_track(picture(RED, "red"), true, now);
+        assert_eq!(cover.art.as_deref(), Some("red"));
+        assert_eq!(cover.print, Some(RED));
+        for nothing in [Seen::Nothing, Seen::Known] {
+            let cover = Cover::of_new_track(nothing, true, now);
+            assert_eq!((cover.art, cover.print), (None, None));
+        }
+        let idle = Cover::none(now);
+        assert_eq!(idle.wake_at(), None);
+        assert_eq!((idle.art, idle.print, idle.offered), (None, None, false));
+    }
+
+    #[test]
+    fn artwork_that_went_out_is_only_looked_at_again_when_the_player_announces_something() {
+        let start = Instant::now();
+        let mut cover = Cover::of_new_track(picture(RED, "red"), true, start);
+        for later in [start, start + 3 * SECOND, start + 3600 * SECOND] {
+            assert!(!cover.look_again(true, false, later));
+            assert!(cover.look_again(true, true, later));
+        }
+        // And there is nothing to wake up for.
+        assert_eq!(cover.wake_at(), None);
+    }
+
+    #[test]
+    fn the_previous_tracks_picture_is_put_right_when_the_new_one_follows() {
+        let start = Instant::now();
+        // The player published the new title first: the look found the previous track's thumbnail.
+        let mut cover = Cover::of_new_track(picture(RED, "red"), true, start);
+        // Then it announces the new thumbnail.
+        let soon = start + Duration::from_millis(60);
+        assert!(cover.look_again(true, true, soon));
+        assert!(!cover.is_known(BLUE));
+        assert!(cover.seen_again(picture(BLUE, "blue"), soon));
+        assert_eq!(cover.art.as_deref(), Some("blue"));
+        assert_eq!(cover.print, Some(BLUE));
+        // The first look can also come after both: then the picture is the one that went out.
+        let mut right = Cover::of_new_track(picture(BLUE, "blue"), true, start);
+        assert!(right.look_again(true, true, soon));
+        assert!(right.is_known(BLUE));
+        assert!(!right.seen_again(Seen::Known, soon));
+        assert_eq!(right.art.as_deref(), Some("blue"));
+    }
+
+    #[test]
+    fn the_thumbnail_that_went_out_is_not_decoded_or_sent_again() {
+        let start = Instant::now();
+        let mut cover = Cover::of_new_track(picture(RED, "red"), true, start);
+        let before = cover.clone();
+        // A player that announces the same properties over and over.
+        for second in 1..=1000 {
+            let now = start + second * SECOND;
+            assert!(cover.look_again(true, true, now));
+            assert!(cover.is_known(RED));
+            assert!(!cover.seen_again(Seen::Known, now));
+        }
+        assert_eq!(cover, before);
+        // Other bytes that come to the same picture are not sent again, and are known from then on.
+        assert!(!cover.seen_again(picture(BLUE, "red"), start));
+        assert_eq!(cover.art.as_deref(), Some("red"));
+        assert!(cover.is_known(BLUE));
+        assert!(!cover.is_known(RED));
+    }
+
+    #[test]
+    fn a_look_that_finds_nothing_never_takes_away_artwork_that_went_out() {
+        let start = Instant::now();
+        let mut cover = Cover::of_new_track(picture(RED, "red"), true, start);
+        assert!(cover.look_again(true, true, start));
+        // Empty, or it could not be read.
+        assert!(!cover.seen_again(Seen::Nothing, start));
+        assert_eq!(cover.art.as_deref(), Some("red"));
+        assert_eq!(cover.print, Some(RED));
+        // A thumbnail that is gone is not looked at, and the artwork stays.
+        assert!(!cover.look_again(false, true, start + SECOND));
+        assert_eq!(cover.art.as_deref(), Some("red"));
+        // The real picture can still follow.
+        assert!(cover.look_again(true, true, start + 2 * SECOND));
+        assert!(cover.seen_again(picture(BLUE, "blue"), start + 2 * SECOND));
+        assert_eq!(cover.art.as_deref(), Some("blue"));
+    }
+
+    #[test]
+    fn only_two_looks_at_a_track_may_find_nothing() {
+        let start = Instant::now();
+        let mut cover = Cover::of_new_track(picture(RED, "red"), true, start);
+        for look in 0..ART_RETRIES {
+            assert!(cover.look_again(true, true, start), "look {look}");
+            assert!(!cover.seen_again(Seen::Nothing, start));
+        }
+        // However often the player announces something from here on.
+        for second in 0..100 {
+            assert!(!cover.look_again(true, true, start + second * SECOND));
+        }
+        assert_eq!(cover.art.as_deref(), Some("red"));
+        assert_eq!(cover.wake_at(), None);
+        // Looks that find the known picture, or a new one, do not count.
+        let mut busy = Cover::of_new_track(picture(RED, "red"), true, start);
+        for round in 0..100 {
+            assert!(busy.look_again(true, true, start));
+            assert!(!busy.seen_again(Seen::Known, start));
+            assert!(busy.look_again(true, true, start));
+            let (print, art) = if round % 2 == 0 {
+                (BLUE, "blue")
+            } else {
+                (RED, "red")
+            };
+            assert!(busy.seen_again(picture(print, art), start));
+        }
+        // A new track starts over.
+        let mut next = Cover::of_new_track(picture(BLUE, "blue"), true, start);
+        assert!(next.look_again(true, true, start));
+    }
+
+    #[test]
+    fn a_thumbnail_that_comes_after_the_title_is_read_right_away() {
+        let start = Instant::now();
+        // The title came without a thumbnail: "art":null went out.
+        let mut cover = Cover::of_new_track(Seen::Nothing, false, start);
+        assert_eq!(cover.wake_at(), None);
+        assert!(!cover.look_again(false, true, start + Duration::from_millis(10)));
+        // Long before the two seconds are over, and also when the look was not for an announcement.
+        let soon = start + Duration::from_millis(60);
+        assert!(cover.look_again(true, false, soon));
+        assert!(cover.seen_again(picture(RED, "red"), soon));
+        assert_eq!(cover.art.as_deref(), Some("red"));
+        assert_eq!(cover.wake_at(), None);
+    }
+
+    #[test]
+    fn a_late_thumbnail_that_cannot_be_read_is_tried_again_like_any_other() {
+        let start = Instant::now();
+        let mut cover = Cover::of_new_track(Seen::Nothing, false, start);
+        let soon = start + Duration::from_millis(60);
+        assert!(cover.look_again(true, true, soon));
+        assert!(!cover.seen_again(Seen::Nothing, soon));
+        // That was one of the two tries. The other is two seconds later, whatever the player announces.
+        assert_eq!(cover.wake_at(), Some(soon + 2 * SECOND));
+        assert!(!cover.look_again(true, true, soon + Duration::from_millis(1999)));
+        assert!(cover.look_again(true, false, soon + 2 * SECOND));
+        assert!(!cover.seen_again(Seen::Nothing, soon + 2 * SECOND));
+        assert_eq!(cover.wake_at(), None);
+        // A thumbnail that goes and comes back does not start it over.
+        assert!(!cover.look_again(false, true, soon + 3 * SECOND));
+        assert!(!cover.look_again(true, true, soon + 4 * SECOND));
+        assert!(!cover.look_again(true, true, soon + 3600 * SECOND));
+        assert_eq!(cover.art, None);
+    }
+
+    #[test]
+    fn a_thumbnail_that_could_not_be_read_at_first_waits_two_seconds() {
+        let start = Instant::now();
+        // Offered with the title, but both looks at it failed.
+        let mut cover = Cover::of_new_track(Seen::Nothing, true, start);
+        assert_eq!(cover.wake_at(), Some(start + 2 * SECOND));
+        // An announcement does not bring the try forward: a failed one can hold up the buttons.
+        assert!(!cover.look_again(true, true, start + Duration::from_millis(1999)));
+        assert!(cover.look_again(true, false, start + 2 * SECOND));
+        assert!(cover.seen_again(picture(RED, "red"), start + 2 * SECOND));
+        assert_eq!(cover.art.as_deref(), Some("red"));
+        assert_eq!(cover.wake_at(), None);
+        // A track without a thumbnail is never looked at and wakes nothing up.
+        let mut bare = Cover::of_new_track(Seen::Nothing, false, start);
+        assert!(!bare.look_again(false, true, start + 5 * SECOND));
+        assert_eq!(bare.wake_at(), None);
+    }
+
+    #[test]
+    fn the_next_look_is_the_safety_net_or_sooner_for_the_artwork() {
+        let now = Instant::now();
+        assert_eq!(next_look_at(now, false, None), now + SAFETY_NET);
+        assert_eq!(next_look_at(now, false, Some(now + SECOND)), now + SECOND);
+        assert_eq!(
+            next_look_at(now, false, Some(now + 60 * SECOND)),
+            now + SAFETY_NET
+        );
+        // A try that is overdue is made now, not in the past.
+        assert_eq!(next_look_at(now + SECOND, false, Some(now)), now + SECOND);
+    }
+
+    #[test]
+    fn after_a_failed_read_the_next_look_waits_for_the_safety_net() {
+        // The artwork's try stays due while the player can't be read: looking right away would spin.
+        let now = Instant::now();
+        assert_eq!(
+            next_look_at(now + SECOND, true, Some(now)),
+            now + 6 * SECOND
+        );
+        assert_eq!(
+            next_look_at(now, true, Some(now + SECOND)),
+            now + SAFETY_NET
+        );
+        assert_eq!(next_look_at(now, true, None), now + SAFETY_NET);
     }
 
     #[test]

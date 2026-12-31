@@ -31,7 +31,10 @@ function log(...args) {
 let config = {};
 try { config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { /* defaults */ }
 const PORT = config.port || 6790;
-const APP_MATCH = config.appMatch || 'AppleMusic|iTunes';
+const APP_MATCH = config.appMatch || 'AppleMusic|iTunes|apple-music-rust';
+// The visualizer and volume find the player by process name. An appMatch added in config.json counts there too.
+const PROCESS_MATCH = `AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust|${APP_MATCH}`;
+let sessionApp = ''; // Windows' ID of the player being shown
 
 // ---------- state pushed to the widget ----------
 const state = {
@@ -102,6 +105,8 @@ wss.on('connection', (ws, req) => {
         const pos = Number(msg.pos);
         if (!(pos >= 0)) return;
         state.position = pos; state.positionAt = Date.now(); broadcast();
+        // Apple's own app is seeked through its window; other players take it from Windows' media controls.
+        if (!/AppleMusic/i.test(sessionApp)) return sendCommand(`seek ${pos}`);
         return uiRequest({ cmd: 'seek', pos }).catch(e => log('seek failed:', e.message));
       }
       case 'volume': return setVolume(Number(msg.value));
@@ -172,6 +177,7 @@ function onBridgeState(s) {
     }
     return;
   }
+  sessionApp = s.app || '';
   const { artist, album } = splitArtist(s.artist, s.album);
   const playing = s.status === 'Playing';
   const expected = currentPosition();
@@ -181,8 +187,11 @@ function onBridgeState(s) {
   if (Math.abs(s.position - expected) > 1.5) changed = true;
 
   if (s.trackKey !== state.trackKey) log(`Now playing: ${s.title} — ${artist}${album ? ' (' + album + ')' : ''}`);
-  if (s.art) state.art = s.art;
-  else if (s.trackKey !== state.trackKey) state.art = null;
+  if (s.art) { if (s.art !== state.art) changed = true; state.art = s.art; }
+  else if (s.trackKey !== state.trackKey) {
+    state.art = null;
+    setTimeout(() => findCover(s.trackKey, s.title, artist), 3000);
+  }
 
   Object.assign(state, {
     status: 'ready', title: s.title || '', artist, album, playing,
@@ -361,6 +370,29 @@ async function pumpArt() {
   setTimeout(() => { artBusy = false; pumpArt(); }, 3100);
 }
 
+// Cover for the current song when the player's own didn't come through.
+async function findCover(trackKey, title, artist) {
+  const missing = () => state.trackKey === trackKey && !state.art;
+  if (!ART_LOOKUP || !title || !artist || !missing()) return;
+  try {
+    const res = await fetch(`https://itunes.apple.com/search?media=music&limit=5&entity=song&term=${encodeURIComponent(`${artist} ${title}`)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const a = artist.toLowerCase();
+    const hit = ((await res.json()).results || []).find(r => {
+      const b = (r.artistName || '').toLowerCase();
+      return r.artworkUrl100 && b && (a.includes(b) || b.includes(a)); // no cover beats someone else's
+    });
+    if (!hit) return log(`No cover found for ${title}`);
+    const img = await fetch(hit.artworkUrl100.replace('100x100bb', '400x400bb'));
+    if (!img.ok) throw new Error(`HTTP ${img.status}`);
+    const url = `data:${img.headers.get('content-type') || 'image/jpeg'};base64,${Buffer.from(await img.arrayBuffer()).toString('base64')}`;
+    if (!missing()) return;
+    state.art = url;
+    log(`Cover for ${title} came from the iTunes lookup`);
+    broadcast();
+  } catch (e) { log('Cover lookup failed:', e.message); }
+}
+
 let stopping = false;
 function stopBridges() {
   stopping = true;
@@ -381,7 +413,7 @@ ui.onExit = () => {
   for (const [, p] of uiPending) { clearTimeout(p.timer); p.reject(new Error('Apple Music controls restarted')); }
   uiPending.clear(); state.ui = false; broadcast();
 };
-audio = startChild('audio', 'audio.ps1', ['-Bands', String(config.bars || 48)], onAudioLine);
+audio = startChild('audio', 'audio.ps1', ['-Bands', String(config.bars || 48), '-ProcessMatch', PROCESS_MATCH], onAudioLine);
 audio.onStart = () => { visOn = null; setTimeout(updateVis, 3000); };
 
 // Leave a trace in helper.log if this process dies, so overnight stops can be diagnosed.

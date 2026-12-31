@@ -4,7 +4,7 @@
 # - Reads/sets Apple Music's volume in the Windows volume mixer.
 # Output lines: "V <bars>" (one char per bar, '0'..'o' = 0..63), "S <volume 0-1> <muted 0|1> <found 0|1>".
 # Input lines:  "vis on" / "vis off", "vol <0-1>", "mute <0|1>".
-param([int]$Bands = 48, [string]$ProcessMatch = 'AppleMusic|AMPLibraryAgent|iTunes')
+param([int]$Bands = 48, [string]$ProcessMatch = 'AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust')
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

@@ -69,6 +69,20 @@ jobs:
             Push-Location $d; npm ci; if ($LASTEXITCODE -ne 0) { throw "npm ci failed in $d" }; Pop-Location
           }
 
+      # Runs inside edge-native/ because its .cargo/config.toml (static C runtime) only counts from there.
+      - name: Test and build the native helper
+        shell: pwsh
+        working-directory: edge-native
+        run: |
+          cargo test --release --locked; if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
+          cargo build --release --locked; if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge-native
+          path: edge-native/target/release/edge-native.exe
+          if-no-files-found: error
+
       # A tag names the version; anything else builds the one in installer/package.json.
       - name: Build the installer, and a newer one to test updating with
         shell: pwsh
@@ -105,10 +119,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only these two: the edge-native artifact is already inside the installer and isn't a release file.
       - uses: actions/download-artifact@v4
         with:
+          name: packages
           path: dist
-          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
 
       - name: Create the release
         shell: pwsh

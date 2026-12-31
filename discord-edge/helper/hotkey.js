@@ -8,9 +8,21 @@ function findNative(dir, exists) {
   return [path.join(home, 'edge-native.exe'), path.join(home, 'target', 'release', 'edge-native.exe')].find(p => exists(p)) || null;
 }
 
+// Every option has to be handed in under its own name: a misspelled or forgotten one must not go unnoticed.
+// Without `native`, "native": false in config.json would quietly be ignored and the exe used anyway.
+function checkOptions(options) {
+  const unknown = Object.keys(options).find(k => !['dir', 'native', 'spawn', 'exists', 'log', 'now'].includes(k));
+  if (unknown) throw new TypeError(`pressHotkey: unknown option "${unknown}"`);
+  if (!('native' in options)) throw new TypeError('pressHotkey: option "native" is missing (hand in config.native, also when it is not set)');
+  if (typeof options.dir !== 'string') throw new TypeError('pressHotkey: option "dir" must be a string');
+  for (const k of ['spawn', 'exists', 'log']) if (typeof options[k] !== 'function') throw new TypeError(`pressHotkey: option "${k}" must be a function`);
+}
+
 // vks: virtual-key codes, modifiers first. Everything that touches the PC is handed in, so tests can fake it:
 // spawn (child_process.spawn), exists (is there a file at this path), log, dir (this folder), native (config.native).
-function pressHotkey(vks, { dir, native, spawn, exists, log, now = Date.now }) {
+function pressHotkey(vks, options) {
+  checkOptions(options);   // before anything runs
+  const { dir, native, spawn, exists, log, now = Date.now } = options;
   const keys = vks.map(String);
 
   function run(via, file, args, onNoLaunch) {

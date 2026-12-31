@@ -14,16 +14,18 @@ const SCRIPT_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypas
 const OPTIONS = { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] };
 
 // A stand-in for child_process.spawn. `pids` gives each spawn's pid in turn; undefined is a child that never started.
+// `throws` makes spawn itself throw: a message for the first spawn only, or a list with one entry per spawn in turn.
 function setup({ files = [], native, pids = [100, 101], clock = [0, 0], throws } = {}) {
   const spawned = [], logs = [];
   const spawn = (file, args, options) => {
-    if (throws && !spawned.length) { spawned.push({ file, args, options }); throw new Error(throws); }
+    const refused = Array.isArray(throws) ? throws[spawned.length] : !spawned.length && throws;
+    if (refused) { spawned.push({ file, args, options }); throw new Error(refused); }
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), pid: pids[spawned.length] });
     spawned.push({ file, args, options, child });
     return child;
   };
   const deps = { dir: DIR, native, spawn, exists: p => files.includes(p), log: (...a) => logs.push(a.join(' ')), now: () => clock.shift() };
-  return { spawned, logs, press: () => pressHotkey([0x11, 0x12, 0x10, 0x50], deps) };
+  return { spawned, logs, deps, press: () => pressHotkey([0x11, 0x12, 0x10, 0x50], deps) };
 }
 const calls = spawned => spawned.map(s => [s.file, s.args]);
 
@@ -87,6 +89,31 @@ test('an exe that spawn refuses outright falls back to the script, once', () => 
   assert.deepEqual(t.logs, ['Hotkey failed to launch via edge-native, using powershell instead: spawn EFTYPE']);
 });
 
+test('an exe and then a script that spawn both refuses outright is logged, not thrown', () => {
+  const t = setup({ files: [INSTALLED], throws: ['spawn EFTYPE', 'spawn ENOENT'] });
+  assert.doesNotThrow(t.press);
+  assert.deepEqual(calls(t.spawned), [[INSTALLED, ['sendkeys', '17', '18', '16', '80']], ['powershell.exe', SCRIPT_ARGS]]);
+  assert.deepEqual(t.logs, [
+    'Hotkey failed to launch via edge-native, using powershell instead: spawn EFTYPE',
+    'Hotkey failed to launch via powershell: spawn ENOENT'
+  ]);
+});
+
+test('an exe that fails to launch and then a script that spawn refuses outright is logged, not thrown', () => {
+  const t = setup({ files: [INSTALLED], pids: [undefined], throws: [null, 'spawn ENOENT'] });
+  t.press();
+  // The fallback runs inside the exe's 'error' handler: a throw there would be an uncaught exception in the helper.
+  assert.doesNotThrow(() => t.spawned[0].child.emit('error', new Error('spawn UNKNOWN')));
+  assert.deepEqual(calls(t.spawned), [[INSTALLED, ['sendkeys', '17', '18', '16', '80']], ['powershell.exe', SCRIPT_ARGS]]);
+  assert.deepEqual(t.logs, [
+    'Hotkey failed to launch via edge-native, using powershell instead: spawn UNKNOWN',
+    'Hotkey failed to launch via powershell: spawn ENOENT'
+  ]);
+  // And still only once.
+  t.spawned[0].child.emit('error', new Error('again'));
+  assert.equal(t.spawned.length, 2);
+});
+
 test('a non-zero exit of the exe is logged and never retried', () => {
   const t = setup({ files: [INSTALLED], clock: [1000, 1085] });
   t.press();
@@ -102,6 +129,33 @@ test('an error after the exe started is logged and never retried', () => {
   t.spawned[0].child.emit('error', new Error('kill EPERM'));
   assert.equal(t.spawned.length, 1);
   assert.deepEqual(t.logs, ['Hotkey process error via edge-native: kill EPERM']);
+});
+
+// index.js hands the options in by name. These two keep a slip there from quietly meaning "always use the exe".
+test('a misspelled option is refused before anything runs', () => {
+  for (const [right, wrong] of [['native', 'nativ'], ['exists', 'exist'], ['native', 'Native']]) {
+    const t = setup({ files: [INSTALLED], native: false });
+    const { [right]: value, ...rest } = t.deps;
+    assert.throws(() => pressHotkey([0x11, 0x50], { ...rest, [wrong]: value }), new RegExp(`unknown option "${wrong}"`));
+    // Also with the right name still there: an extra name is a slip too.
+    assert.throws(() => pressHotkey([0x11, 0x50], { ...t.deps, [wrong]: value }), new RegExp(`unknown option "${wrong}"`));
+    assert.deepEqual([t.spawned, t.logs], [[], []]);
+  }
+});
+
+test('a missing option is refused before anything runs', () => {
+  for (const name of ['dir', 'native', 'spawn', 'exists', 'log']) {
+    for (const files of [[INSTALLED], []]) {
+      const t = setup({ files, native: false });
+      const { [name]: _, ...rest } = t.deps;
+      assert.throws(() => pressHotkey([0x11, 0x50], rest), new RegExp(`option "${name}" (is missing|must be)`), name);
+      assert.deepEqual([t.spawned, t.logs], [[], []]);
+    }
+  }
+  // native handed in but not set in config.json is fine: that is the default, use the exe.
+  const t = setup({ files: [INSTALLED], native: undefined });
+  t.press();
+  assert.equal(t.spawned[0].file, INSTALLED);
 });
 
 test('the log line names the path that ran and how long it took', () => {

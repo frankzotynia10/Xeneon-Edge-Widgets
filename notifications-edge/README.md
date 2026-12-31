@@ -1,5 +1,7 @@
 # Notifications widget for Xeneon Edge
 
+<img src="../docs/screenshots/notifications.png" alt="Notifications widget: a list of recent notifications from Teams, Outlook and Discord with sender, subject and preview" width="520">
+
 > **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Shows Windows notifications on the Edge, but only from the apps you pick.

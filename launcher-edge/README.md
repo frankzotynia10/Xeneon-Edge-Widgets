@@ -1,5 +1,7 @@
 # App Launcher widget for Xeneon Edge
 
+![App Launcher widget: eight app tiles with icons and names, with a bar under the ones that are open](../docs/screenshots/launcher.png)
+
 One-tap buttons for your apps and games, each with its real icon.
 
 - **Tap:** opens the app. If the app is already open, the tap brings its window to the front instead of starting a second copy.

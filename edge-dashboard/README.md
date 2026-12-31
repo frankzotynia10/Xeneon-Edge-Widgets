@@ -1,5 +1,7 @@
 # Edge dashboard (iCUE-free)
 
+![The Edge Dashboard filling the 2560×720 screen: Apple Music and Sensor Box on the left, Discord voice in the middle, the Deck on the right](../docs/screenshots/dashboard.png)
+
 Shows the widgets full-screen on the Xeneon Edge **without iCUE**. It's a small Electron window, which uses about 270 MB with five widgets, compared with iCUE's growing memory use. It replaces iCUE completely for the Edge: you can uninstall iCUE.
 
 What it has:

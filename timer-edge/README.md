@@ -1,5 +1,7 @@
 # Timer
 
+![Timer widget: a countdown ring showing 11:32, preset buttons from 1 minute to 1 hour, minus and plus one minute, and Reset](../docs/screenshots/timer.png)
+
 A countdown timer for the Edge.
 
 - **Start:** tap a preset (1, 5, 15 and 30 minutes and 1 hour by default).

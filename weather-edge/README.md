@@ -1,5 +1,7 @@
 # Weather
 
+![Weather widget: the current temperature and conditions, and a five-day forecast with highs, lows and rain chance](../docs/screenshots/weather.png)
+
 Current conditions, the next hours and the days ahead, for the Edge.
 
 The forecast is shown as tiles: one per day (high, low) or per hour, each with its rain chance (blue from 20%). Every size uses the same tiles and text sizes.

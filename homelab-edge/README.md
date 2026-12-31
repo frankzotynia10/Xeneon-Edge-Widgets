@@ -1,5 +1,7 @@
 # Homelab
 
+<img src="../docs/screenshots/homelab.png" alt="Homelab widget: two servers with ping, uptime, CPU, memory, array or parity check and Docker containers, plus internet and router ping" width="520">
+
 Your Unraid servers at a glance, with internet ping.
 
 Each server gets a card:

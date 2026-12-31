@@ -1,5 +1,7 @@
 # Sensor Box widget for Xeneon Edge
 
+![Sensor Box widget: GPU temperature, usage and VRAM with an FPS badge, and CPU temperature, usage and memory](../docs/screenshots/sensor-box.png)
+
 GPU temperature, usage and VRAM; CPU temperature and usage; system memory. While you're in a game, it also shows a small FPS readout.
 
 - **Import:** `sensor-box.icuewidget` into iCUE.

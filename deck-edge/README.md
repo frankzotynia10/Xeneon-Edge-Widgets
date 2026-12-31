@@ -1,5 +1,7 @@
 # Deck
 
+<img src="../docs/screenshots/deck.png" alt="Deck widget: a grid of buttons for a terminal, a folder, OBS, lights and scenes, a mouse battery gauge, and brightness and volume sliders" width="520">
+
 A button deck for the Edge, in place of Elgato's Virtual Stream Deck. It runs on the iCUE-free **Edge dashboard** (`edge-dashboard/`), which sends the keys and runs the commands. It doesn't work inside iCUE.
 
 What a button can do:

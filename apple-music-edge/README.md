@@ -1,5 +1,7 @@
 # Apple Music widget for Xeneon Edge
 
+![Apple Music widget: album art, song title, artist and album, a seek bar, a favorite star, play/pause and visualizer bars](../docs/screenshots/apple-music.png)
+
 > **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Two parts:

@@ -1,5 +1,5 @@
 // Apple Music helper for the Xeneon Edge widget.
-// Reads the Apple Music session from Windows' media controls (via smtc.ps1)
+// Reads the Apple Music session from Windows' media controls (via edge-native.exe, or smtc.ps1 without it)
 // and serves now-playing state + controls to the iCUE widget on ws://localhost:6790.
 'use strict';
 // Runs standalone (`node index.js`) or loaded by the combined Edge helper (edge-helper/index.js).
@@ -12,6 +12,7 @@ const http = require('http');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
+const { mediaBridge } = require('../../edge-helper/native.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -146,13 +147,26 @@ function startServers() {
   }
 }
 
-// ---------- SMTC bridge (PowerShell child process) ----------
-let bridge = null;
+// ---------- SMTC bridge (edge-native.exe when it's there, else the PowerShell script smtc.ps1) ----------
+// mediaBridge (edge-helper/native.js) picks what runs it, starts it, and starts it again when it stops. This only
+// hands it the real spawn and timer, and reads what a bridge that started says.
+const bridge = mediaBridge({
+  dir: DIR, native: config.native, appMatch: APP_MATCH, exists: fs.existsSync, log, stopping: () => stopping, spawn, setTimeout,
+  started(child) {
+    readline.createInterface({ input: child.stdout }).on('line', line => {
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      if (msg.type === 'state') onBridgeState(msg);
+    });
+    readline.createInterface({ input: child.stderr }).on('line', line => { if (line.trim()) log('bridge:', line.trim()); });
+  }
+});
 
 function sendCommand(cmd) {
-  if (!bridge || !bridge.stdin.writable) return;
+  const child = bridge.child();
+  if (!child || !child.stdin.writable) return;
   log(`Command: ${cmd}`);
-  bridge.stdin.write(cmd + '\n');
+  child.stdin.write(cmd + '\n');
   // Optimistic flip so the button reacts instantly; the next poll corrects it.
   if (cmd === 'toggle' && state.status === 'ready') {
     state.position = currentPosition();
@@ -198,26 +212,6 @@ function onBridgeState(s) {
     canNext: !!s.canNext, canPrev: !!s.canPrev, duration: s.duration || 0, trackKey: s.trackKey
   });
   if (changed) { state.position = s.position || 0; state.positionAt = now; broadcast(); }
-}
-
-function startBridge() {
-  const script = path.join(DIR, 'smtc.ps1');
-  bridge = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-AppMatch', APP_MATCH],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  log(`Started media bridge (pid ${bridge.pid})`);
-  readline.createInterface({ input: bridge.stdout }).on('line', line => {
-    let msg;
-    try { msg = JSON.parse(line); } catch { return; }
-    if (msg.type === 'state') onBridgeState(msg);
-  });
-  readline.createInterface({ input: bridge.stderr }).on('line', line => { if (line.trim()) log('bridge:', line.trim()); });
-  bridge.on('error', e => log('Bridge failed to launch:', e.message));
-  bridge.on('exit', code => {
-    bridge = null;
-    if (stopping) return;
-    log(`Media bridge exited (code ${code}), restarting in 3s`);
-    setTimeout(startBridge, 3000);
-  });
 }
 
 // ---------- generic PowerShell child with auto-restart ----------
@@ -396,7 +390,7 @@ async function findCover(trackKey, title, artist) {
 let stopping = false;
 function stopBridges() {
   stopping = true;
-  for (const c of [bridge, ui && ui.proc, audio && audio.proc]) if (c) { try { c.stdin.end(); c.kill(); } catch { /* ignore */ } }
+  for (const c of [bridge.child(), ui && ui.proc, audio && audio.proc]) if (c) { try { c.stdin.end(); c.kill(); } catch { /* ignore */ } }
 }
 function shutdown() { stopBridges(); process.exit(0); }
 if (!HOSTED) {
@@ -407,7 +401,7 @@ if (!HOSTED) {
 module.exports = { stop: stopBridges };
 
 startServers();
-startBridge();
+bridge.start();
 ui = startChild('controls', 'uia.ps1', [], onUiLine);
 ui.onExit = () => {
   for (const [, p] of uiPending) { clearTimeout(p.timer); p.reject(new Error('Apple Music controls restarted')); }

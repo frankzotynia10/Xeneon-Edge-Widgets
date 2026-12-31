@@ -1,6 +1,7 @@
 {
   "port": 6790,
   "appMatch": "AppleMusic|iTunes|apple-music-rust",
+  "native": true,
   "bars": 48,
   "artworkLookup": true,
   "allowAnyOrigin": false

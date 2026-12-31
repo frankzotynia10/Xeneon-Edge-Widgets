@@ -1,12 +1,18 @@
 [package]
 name = "edge-native"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Small native helper for the Xeneon Edge widgets: presses a key combo with SendInput."
+description = "Small native helper for the Xeneon Edge widgets: presses a key combo with SendInput, and bridges Windows' media controls."
 publish = false
 
 [dependencies]
-windows = { version = "0.101", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.101", features = [
+    "Foundation",
+    "Graphics_Imaging",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
 
 [profile.release]
 opt-level = "s"

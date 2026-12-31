@@ -57,6 +57,8 @@ Check 'hook moved' ($hooks.Contains('EdgeDashboard/claude-edge/hook.js') -and -n
 $native = "$app\edge-native\edge-native.exe"
 $nativeVersion = if (Test-Path $native) { try { & $native --version } catch { $null } }
 Check "native helper ships and runs ($nativeVersion)" ($nativeVersion -and $LASTEXITCODE -eq 0)
+$musicLog = "$app\apple-music-edge\helper\helper.log"
+Check 'Apple Music media bridge started with the native helper' (Wait-For { try { (Test-Path $musicLog) -and [bool](Select-String -Path $musicLog -Pattern 'Started media bridge \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -111,4 +113,7 @@ Check 'uninstall stops the helper' (Wait-For { -not (Get-Api http://127.0.0.1:67
 Check 'uninstall keeps your files' (Test-Path "$app\edge-dashboard\layout.json")
 
 '--- setup.log'; Get-Content "$app\setup.log"; '--- dashboard.log'; Get-Content "$app\edge-dashboard\dashboard.log" -Tail 30
+# For information only: what ran Apple Music's media bridge, and what it said.
+'--- media bridge (apple-music-edge helper.log)'
+try { if (Test-Path $musicLog) { Select-String -Path $musicLog -Pattern 'media bridge|bridge:' | Select-Object -First 60 | ForEach-Object { $_.Line } } else { 'no helper.log' } } catch { "could not read it: $_" }
 if ($failed) { throw "$failed check(s) failed" }

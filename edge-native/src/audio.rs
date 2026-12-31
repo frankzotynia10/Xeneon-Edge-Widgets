@@ -48,6 +48,8 @@ const FRAME: Duration = Duration::from_millis(33);
 const CAPTURE_BUFFER: i64 = 2_000_000;
 /// A player whose own level meter peaks below this is silent, and the bars rest.
 const SILENT_BELOW: f32 = 0.0005;
+/// The flag on a captured packet that says it is silence, whatever its bytes say.
+const BUFFER_SILENT: u32 = AUDCLNT_BUFFERFLAGS_SILENT.0 as u32;
 /// How often the default output is checked for having changed.
 const OUTPUT_CHECK: Duration = Duration::from_secs(3);
 /// After a failure, and without a sound device, the next try is this much later.
@@ -262,6 +264,152 @@ fn next_frame(due: Instant, now: Instant) -> Instant {
     }
 }
 
+/// Whether something that was last done at `at` is due again at `now`: when more than `every` has passed, or when
+/// it was never done.
+fn overdue(at: Option<Instant>, now: Instant, every: Duration) -> bool {
+    at.is_none_or(|at| now.saturating_duration_since(at) > every)
+}
+
+/// How long after a look for the players the next one is due: sooner while none is found.
+fn scan_every(player_found: bool) -> Duration {
+    if player_found {
+        SCAN_WITH_PLAYER
+    } else {
+        SCAN_WITHOUT_PLAYER
+    }
+}
+
+/// Whether a session in the volume mixer is a player's. `name_of` gives the name of a running process; it is not
+/// asked about process 0, which is the session of Windows' own sounds.
+fn is_player(pid: u32, name_of: impl FnOnce(u32) -> Option<String>, names: &[String]) -> bool {
+    pid != 0 && name_of(pid).is_some_and(|name| process_matches(names, &name))
+}
+
+/// Which of the players' sessions is the most active one, given the state of each: by the script's rule the first
+/// one with the highest state (0 inactive, 1 active, 2 expired). None when there is no session.
+fn most_active(states: &[i32]) -> Option<usize> {
+    let (mut found, mut highest) = (None, -1);
+    for (at, &state) in states.iter().enumerate() {
+        if state > highest {
+            highest = state;
+            found = Some(at);
+        }
+    }
+    found
+}
+
+/// Takes one captured packet into the samples: `frames` frames in `bytes`, with the flags Windows hands over with
+/// them. A packet that is flagged as silent is silence whatever its bytes say, and so is one without bytes.
+fn take_packet(samples: &mut Samples, bytes: Option<&[u8]>, frames: usize, flags: u32) {
+    let silent = flags & BUFFER_SILENT != 0 || bytes.is_none();
+    samples.push(bytes.unwrap_or(&[]), frames, silent);
+}
+
+/// The loudest of the players' level meters, and whether one of them could not be read (None). The meters after
+/// that one are not read, as in the script.
+fn loudest(levels: impl IntoIterator<Item = Option<f32>>) -> (f32, bool) {
+    let mut peak = 0f32;
+    for level in levels {
+        match level {
+            Some(level) if level > peak => peak = level,
+            Some(_) => {}
+            None => return (peak, true),
+        }
+    }
+    (peak, false)
+}
+
+/// What a frame writes to stdout.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Bars {
+    /// The spectrum of what is playing.
+    Spectrum,
+    /// One line of empty bars.
+    Rest,
+    /// Nothing: the empty line is there already.
+    Nothing,
+}
+
+/// The gate on the bars: they move only while a player itself makes sound.
+#[derive(Debug, Default)]
+struct Gate {
+    /// Whether the last line of bars was the empty one.
+    was_silent: bool,
+}
+
+impl Gate {
+    /// What the next frame writes when the loudest of the players' level meters reads `peak`: the spectrum while
+    /// a player makes sound, and one empty line when it stops.
+    fn frame(&mut self, peak: f32) -> Bars {
+        let silent = peak < SILENT_BELOW;
+        let bars = if !silent {
+            Bars::Spectrum
+        } else if !self.was_silent {
+            Bars::Rest
+        } else {
+            Bars::Nothing
+        };
+        self.was_silent = silent;
+        bars
+    }
+
+    /// The capture is gone, and nothing follows the bars for now. True when bars are up: they have to come down
+    /// with an empty line.
+    fn capture_lost(&mut self) -> bool {
+        !std::mem::replace(&mut self.was_silent, true)
+    }
+}
+
+/// The visualizer's switch, and the capture that only runs while it is on. (`C` is the capture: a plain value in
+/// the tests.)
+struct Visualizer<C> {
+    on: bool,
+    capture: Option<C>,
+}
+
+impl<C> Visualizer<C> {
+    /// On, as the script starts: the capture is opened as soon as there is an output.
+    fn new() -> Self {
+        Self {
+            on: true,
+            capture: None,
+        }
+    }
+
+    /// "vis on" and "vis off". Off lets go of the capture, so that the bridge sleeps; on opens it again at the
+    /// next step.
+    fn switch(&mut self, on: bool) {
+        self.on = on;
+        if !on {
+            self.capture = None;
+        }
+    }
+}
+
+/// What a command changes in the volume mixer, for every player: the volume to set, and then whether to mute or
+/// unmute.
+#[derive(Debug, PartialEq, Clone, Copy)]
+struct Mix {
+    volume: Option<f32>,
+    mute: Option<bool>,
+}
+
+/// None for a command that leaves the mixer alone.
+fn mix(command: Command) -> Option<Mix> {
+    match command {
+        Command::Vis(_) => None,
+        // As the script does: a volume above nothing also unmutes.
+        Command::Volume(level) => Some(Mix {
+            volume: Some(level),
+            mute: (level > 0.0).then_some(false),
+        }),
+        Command::Mute(muted) => Some(Mix {
+            volume: None,
+            mute: Some(muted),
+        }),
+    }
+}
+
 /// stderr, which the Node helper copies into its log line by line. A failure that stays (no sound device, a device
 /// that another program holds) comes round every two seconds, so each is written once.
 struct Log<W: Write> {
@@ -388,13 +536,12 @@ impl Capture {
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut::<u8>(), 0u32, 0u32);
                 self.packets
                     .GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
-                let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null();
                 let bytes = if data.is_null() {
-                    &[][..]
+                    None
                 } else {
-                    std::slice::from_raw_parts(data, frames as usize * block)
+                    Some(std::slice::from_raw_parts(data, frames as usize * block))
                 };
-                self.samples.push(bytes, frames as usize, silent);
+                take_packet(&mut self.samples, bytes, frames as usize, flags);
                 let _ = self.packets.ReleaseBuffer(frames);
                 waiting = self.packets.GetNextPacketSize()?;
             }
@@ -498,15 +645,12 @@ fn find_players(output: &Output, names: &[String]) -> Result<Players, Failure> {
         let manager: IAudioSessionManager2 = output.device.Activate(CLSCTX_ALL, None)?;
         let sessions = manager.GetSessionEnumerator()?;
         let mut players = Players::default();
-        let mut most_active = -1;
+        let mut states = Vec::new();
         for index in 0..sessions.GetCount()? {
             // One session that is just going away does not spoil the look at the others. (In the script it does.)
             let found = (|| -> windows::core::Result<_> {
                 let session: IAudioSessionControl2 = sessions.GetSession(index)?.cast()?;
-                // 0 is the session of Windows' own sounds.
-                let pid = session.GetProcessId()?;
-                if pid == 0 || !process_name(pid).is_some_and(|name| process_matches(names, &name))
-                {
+                if !is_player(session.GetProcessId()?, process_name, names) {
                     return Ok(None);
                 }
                 let state = session.GetState()?.0;
@@ -517,14 +661,11 @@ fn find_players(output: &Output, names: &[String]) -> Result<Players, Failure> {
             let Ok(Some((state, volume, meter))) = found else {
                 continue;
             };
-            // The script's rule: the first session with the highest state (0 inactive, 1 active, 2 expired).
-            if state > most_active {
-                most_active = state;
-                players.volume = Some(volume.clone());
-            }
+            states.push(state);
             players.volumes.push(volume);
             players.meters.push(meter);
         }
+        players.volume = most_active(&states).map(|at| players.volumes[at].clone());
         Ok(players)
     }
 }
@@ -565,13 +706,10 @@ struct Bridge {
     context: GUID,
     enumerator: Option<IMMDeviceEnumerator>,
     output: Option<Output>,
-    /// Only while the visualizer is on.
-    capture: Option<Capture>,
+    vis: Visualizer<Capture>,
     players: Players,
     analyzer: Analyzer,
-    vis_on: bool,
-    /// Whether the last line of bars was the empty one.
-    was_silent: bool,
+    gate: Gate,
     last_status: String,
     /// When the default output is looked for again, while there is none.
     retry_at: Instant,
@@ -589,11 +727,10 @@ impl Bridge {
             context: GUID::new().unwrap_or_default(),
             enumerator: None,
             output: None,
-            capture: None,
+            vis: Visualizer::new(),
             players: Players::default(),
             analyzer: Analyzer::new(),
-            vis_on: true,
-            was_silent: false,
+            gate: Gate::default(),
             last_status: String::new(),
             retry_at: now,
             output_checked_at: now,
@@ -610,15 +747,8 @@ impl Bridge {
         self.find_output(now);
         // Before the capture: one that can't be opened lets go of the output, and the volume has to go on.
         if let Some(output) = &self.output {
-            let every = if self.players.volume.is_some() {
-                SCAN_WITH_PLAYER
-            } else {
-                SCAN_WITHOUT_PLAYER
-            };
-            if self
-                .scanned_at
-                .is_none_or(|at| now.saturating_duration_since(at) > every)
-            {
+            let every = scan_every(self.players.volume.is_some());
+            if overdue(self.scanned_at, now, every) {
                 self.scanned_at = Some(now);
                 match find_players(output, &self.options.names) {
                     Ok(players) => self.players = players,
@@ -633,7 +763,7 @@ impl Bridge {
         {
             self.report(now)?;
         }
-        if self.capture.is_some() && now >= self.frame_at {
+        if self.vis.capture.is_some() && now >= self.frame_at {
             self.frame_at = next_frame(self.frame_at, now);
             self.frame()?;
         }
@@ -645,7 +775,7 @@ impl Bridge {
         let (Some(output), Some(enumerator)) = (&self.output, &self.enumerator) else {
             return Ok(());
         };
-        if now.saturating_duration_since(self.output_checked_at) <= OUTPUT_CHECK {
+        if !overdue(Some(self.output_checked_at), now, OUTPUT_CHECK) {
             return Ok(());
         }
         self.output_checked_at = now;
@@ -700,17 +830,17 @@ impl Bridge {
 
     /// Opens the capture when the visualizer wants one, and takes in what it has captured.
     fn capture(&mut self, now: Instant) -> io::Result<()> {
-        if !self.vis_on {
+        if !self.vis.on {
             return Ok(());
         }
         let Some(output) = &self.output else {
             return Ok(());
         };
-        let drained = match &mut self.capture {
+        let drained = match &mut self.vis.capture {
             Some(capture) => capture.drain(),
             None => Capture::open(output).map(|capture| {
                 self.log.note(&capture.samples.format().describe());
-                self.capture = Some(capture);
+                self.vis.capture = Some(capture);
                 self.frame_at = now + FRAME;
             }),
         };
@@ -726,8 +856,7 @@ impl Bridge {
     /// Lets go of the capture and the output it was on. Bars that were up come down: nothing follows them for now.
     fn close_capture(&mut self) -> io::Result<()> {
         self.output = None;
-        if self.capture.take().is_some() && !self.was_silent {
-            self.was_silent = true;
+        if self.vis.capture.take().is_some() && self.gate.capture_lost() {
             return self.bars(&"0".repeat(self.options.bands));
         }
         Ok(())
@@ -743,37 +872,27 @@ impl Bridge {
 
     /// One line of bars: the spectrum while a player makes sound, and one empty line when it stops.
     fn frame(&mut self) -> io::Result<()> {
-        let Some(capture) = &self.capture else {
+        let Some(capture) = &self.vis.capture else {
             return Ok(());
         };
-        let (mut peak, mut gone) = (0f32, false);
-        for meter in &self.players.meters {
+        let levels = self.players.meters.iter().map(|meter| {
             // SAFETY: a plain COM call on a live object.
-            match unsafe { meter.GetPeakValue() } {
-                Ok(level) if level > peak => peak = level,
-                Ok(_) => {}
-                Err(_) => {
-                    gone = true;
-                    break;
-                }
-            }
-        }
+            unsafe { meter.GetPeakValue() }.ok()
+        });
+        let (peak, gone) = loudest(levels);
         if gone {
             // A player is gone: they are looked for again within two seconds.
             self.players.meters.clear();
             self.players.volume = None;
         }
-        let silent = peak < SILENT_BELOW;
-        let written = if !silent {
-            let bars = self.analyzer.bars(&capture.samples, self.options.bands);
-            self.bars(&bars)
-        } else if !self.was_silent {
-            self.bars(&"0".repeat(self.options.bands))
-        } else {
-            Ok(())
-        };
-        self.was_silent = silent;
-        written
+        match self.gate.frame(peak) {
+            Bars::Spectrum => {
+                let bars = self.analyzer.bars(&capture.samples, self.options.bands);
+                self.bars(&bars)
+            }
+            Bars::Rest => self.bars(&"0".repeat(self.options.bands)),
+            Bars::Nothing => Ok(()),
+        }
     }
 
     /// Reads the volume and writes the S line when it is not the last one written.
@@ -805,37 +924,30 @@ impl Bridge {
             return Ok(());
         };
         let done = command.map_err(Failure).and_then(|command| {
-            match command {
-                Command::Vis(true) => self.vis_on = true,
-                Command::Vis(false) => {
-                    // The capture is let go of, the output and the players are not: the volume goes on.
-                    self.vis_on = false;
-                    self.capture = None;
-                }
-                Command::Volume(level) => {
-                    for volume in &self.players.volumes {
-                        // SAFETY: plain COM calls on a live object; the context outlives them.
-                        unsafe {
-                            volume.SetMasterVolume(level, &self.context)?;
-                            if level > 0.0 {
-                                volume.SetMute(false, &self.context)?;
-                            }
-                        }
+            if let Command::Vis(on) = command {
+                // Only the capture is let go of. The output and the players are not: the volume goes on.
+                self.vis.switch(on);
+            }
+            let Some(mix) = mix(command) else {
+                return Ok(false);
+            };
+            for volume in &self.players.volumes {
+                // SAFETY: plain COM calls on a live object; the context outlives them.
+                unsafe {
+                    if let Some(level) = mix.volume {
+                        volume.SetMasterVolume(level, &self.context)?;
                     }
-                }
-                Command::Mute(muted) => {
-                    for volume in &self.players.volumes {
-                        // SAFETY: as above.
-                        unsafe { volume.SetMute(muted, &self.context)? };
+                    if let Some(muted) = mix.mute {
+                        volume.SetMute(muted, &self.context)?;
                     }
                 }
             }
-            Ok(command)
+            Ok(true)
         });
         match done {
-            // What the command did is reported at once, not at the next look.
-            Ok(Command::Volume(_) | Command::Mute(_)) => self.report(now),
-            Ok(Command::Vis(_)) => Ok(()),
+            // What a command did to the mixer is reported at once, not at the next look.
+            Ok(true) => self.report(now),
+            Ok(false) => Ok(()),
             Err(Failure(why)) => {
                 let verb = line.split(' ').next().unwrap_or(line);
                 // Dragging the volume sends many of these: one line for all that fail the same way.
@@ -852,7 +964,7 @@ impl Bridge {
     /// Waits for the next line of bars, or without a capture for a command or a quarter of a second, and does the
     /// commands that came in. False when it is time to stop: stdin closed, or stdout is gone.
     fn wait(&mut self, messages: &Receiver<Message>) -> bool {
-        let mut next = if self.capture.is_some() {
+        let mut next = if self.vis.capture.is_some() {
             // Not a wait on the channel: Windows only wakes that one up on its clock's coarse ticks, which would
             // make the bars stutter. A command waits for the next line of bars, 33 ms at most.
             thread::sleep(self.frame_at.saturating_duration_since(Instant::now()));
@@ -1175,6 +1287,347 @@ mod tests {
         // Held up for a frame or longer: the next one is a frame from now, not one for every frame that was missed.
         assert_eq!(next_frame(due, due + FRAME), due + 2 * FRAME);
         assert_eq!(next_frame(due, due + ms(500)), due + ms(533));
+    }
+
+    // The numbers the bridge runs on are the script's. Each one is here with the script's own line
+    // (apple-music-edge/helper/audio.ps1), so that one that drifts is caught.
+    #[test]
+    fn the_timings_and_levels_are_the_scripts() {
+        let ms = Duration::from_millis;
+        // if (frame.ElapsedMilliseconds >= 33) {
+        assert_eq!(FRAME, ms(33));
+        // // shared mode, loopback, 200 ms buffer
+        // Marshal.ThrowExceptionForHR(client.Initialize(0, 0x00020000, 2000000, 0, fmt, IntPtr.Zero));
+        assert_eq!(AUDCLNT_SHAREMODE_SHARED.0, 0);
+        assert_eq!(AUDCLNT_STREAMFLAGS_LOOPBACK, 0x0002_0000);
+        assert_eq!(CAPTURE_BUFFER, 2_000_000);
+        // In Windows' units of 100 ns that is 200 ms: six frames' worth, so a step that is held up loses nothing.
+        assert_eq!(Duration::from_nanos(CAPTURE_BUFFER as u64 * 100), ms(200));
+        // bool silent = peak < 0.0005f;
+        assert_eq!(SILENT_BELOW, 0.0005);
+        // bool silentBuf = (flags & 2) != 0;
+        assert_eq!(BUFFER_SILENT, 2);
+        // if (deviceCheck.ElapsedMilliseconds > 3000) {
+        assert_eq!(OUTPUT_CHECK, ms(3000));
+        // Err("capture error: " + e.Message); CloseCapture(); Thread.Sleep(2000);
+        assert_eq!(RETRY, ms(2000));
+        // if ((DateTime.Now - lastSessionScan).TotalMilliseconds > (appVolume == null ? 2000 : 10000)) ScanSessions();
+        assert_eq!(SCAN_WITHOUT_PLAYER, ms(2000));
+        assert_eq!(SCAN_WITH_PLAYER, ms(10000));
+        // IMMDevice d; enumerator.GetDefaultAudioEndpoint(0, 1, out d);
+        assert_eq!((eRender.0, eMultimedia.0), (0, 1));
+        // Marshal.ThrowExceptionForHR(device.Activate(ref iidClient, 23, IntPtr.Zero, out o));
+        assert_eq!(CLSCTX_ALL.0, 23);
+    }
+
+    #[test]
+    fn the_players_are_looked_for_every_2_seconds_until_one_is_found_and_every_10_seconds_after() {
+        let scanned = Instant::now();
+        let ms = Duration::from_millis;
+        let due = |after: Duration, player_found: bool| {
+            overdue(Some(scanned), scanned + after, scan_every(player_found))
+        };
+        // No player yet: Apple Music may be opened any moment.
+        assert!(!due(ms(0), false));
+        assert!(!due(ms(1999), false));
+        // The script's rule is "more than": not yet at two seconds sharp.
+        assert!(!due(ms(2000), false));
+        assert!(due(ms(2001), false));
+        // With a player: a second one, or a player that was restarted, is found within ten seconds.
+        assert!(!due(ms(2001), true));
+        assert!(!due(ms(10_000), true));
+        assert!(due(ms(10_001), true));
+        assert!(due(ms(60_000), true));
+        // Never looked, as at the start and on a new output: at once.
+        assert!(overdue(None, scanned, scan_every(false)));
+        assert!(overdue(None, scanned, scan_every(true)));
+        // A clock that reads earlier than the last look does not count as time gone by.
+        assert!(!overdue(
+            Some(scanned + ms(500)),
+            scanned,
+            scan_every(false)
+        ));
+    }
+
+    #[test]
+    fn the_default_output_is_checked_every_3_seconds() {
+        let checked = Instant::now();
+        let ms = Duration::from_millis;
+        assert!(!overdue(Some(checked), checked + ms(2999), OUTPUT_CHECK));
+        assert!(!overdue(Some(checked), checked + ms(3000), OUTPUT_CHECK));
+        assert!(overdue(Some(checked), checked + ms(3001), OUTPUT_CHECK));
+    }
+
+    #[test]
+    fn a_session_is_a_players_when_its_process_has_one_of_the_names() {
+        let apple = names(&["AppleMusic", "iTunes"]);
+        let running = |pid: u32| match pid {
+            100 => Some("AppleMusic".to_string()),
+            200 => Some("msedge".to_string()),
+            300 => Some("itunes".to_string()),
+            // Gone by the time it is asked about.
+            _ => None,
+        };
+        assert!(is_player(100, running, &apple));
+        assert!(!is_player(200, running, &apple));
+        assert!(is_player(300, running, &apple));
+        assert!(!is_player(400, running, &apple));
+        assert!(!is_player(100, running, &names(&["no-such-player-xyz"])));
+        // 0 is the session of Windows' own sounds: nobody's, and no process is looked up for it.
+        let never = |_: u32| -> Option<String> { panic!("process 0 must not be looked up") };
+        assert!(!is_player(0, never, &apple));
+        // Not even when the idle process, which has that number, would match.
+        assert!(!is_player(0, |_| Some("AppleMusic".into()), &apple));
+    }
+
+    #[test]
+    fn the_volume_shown_is_that_of_the_first_session_with_the_highest_state() {
+        // 0 inactive, 1 active, 2 expired.
+        assert_eq!(most_active(&[]), None);
+        assert_eq!(most_active(&[0]), Some(0));
+        assert_eq!(most_active(&[1]), Some(0));
+        assert_eq!(most_active(&[0, 1]), Some(1));
+        assert_eq!(most_active(&[1, 0]), Some(0));
+        // Two of a kind: the first, as in the script (if (st > bestState) { bestState = st; foundVol = ... }).
+        assert_eq!(most_active(&[0, 0]), Some(0));
+        assert_eq!(most_active(&[1, 1]), Some(0));
+        assert_eq!(most_active(&[0, 1, 1]), Some(1));
+        assert_eq!(most_active(&[0, 1, 0, 1, 0]), Some(1));
+        // The script's rule takes an expired session over an active one.
+        assert_eq!(most_active(&[1, 2, 1, 2]), Some(1));
+        assert_eq!(most_active(&[2, 1, 0]), Some(0));
+    }
+
+    const STEREO_FLOAT: Format = Format {
+        sample_rate: 48000,
+        channels: 2,
+        bits: 32,
+        float: true,
+        block_align: 8,
+    };
+
+    /// 4096 frames of a 1 kHz tone at full level, as 32-bit float stereo.
+    fn tone() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for frame in 0..4096 {
+            let level = (frame as f32 * 1000.0 * std::f32::consts::TAU / 48000.0).sin();
+            bytes.extend_from_slice(&level.to_le_bytes());
+            bytes.extend_from_slice(&level.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// The bars after one packet of the tone that came with `flags`.
+    fn bars_after_a_packet(bytes: Option<&[u8]>, flags: u32) -> String {
+        let mut samples = Samples::new(STEREO_FLOAT);
+        take_packet(&mut samples, bytes, 4096, flags);
+        Analyzer::new().bars(&samples, 16)
+    }
+
+    #[test]
+    fn a_packet_that_windows_flags_as_silent_is_silence_whatever_its_bytes_say() {
+        let tone = tone();
+        let empty = "0".repeat(16);
+        // AUDCLNT_BUFFERFLAGS: 1 = a gap before this packet, 2 = silent, 4 = its timestamp is off.
+        for flags in [0, 1, 4, 5] {
+            assert_ne!(bars_after_a_packet(Some(&tone), flags), empty, "{flags}");
+            assert_eq!(
+                bars_after_a_packet(Some(&tone), flags),
+                bars_after_a_packet(Some(&tone), 0),
+                "{flags}"
+            );
+        }
+        // The bytes of a silent packet are whatever was in the buffer before: they must not be read as sound.
+        for flags in [2, 3, 6, 7] {
+            assert_eq!(bars_after_a_packet(Some(&tone), flags), empty, "{flags}");
+        }
+        // A packet without bytes is silence too, with or without the flag.
+        assert_eq!(bars_after_a_packet(None, 0), empty);
+        assert_eq!(bars_after_a_packet(None, 2), empty);
+    }
+
+    #[test]
+    fn a_silent_packet_still_moves_the_sound_before_it_along() {
+        // The tone, then as many frames again that are flagged as silent: the ring's newest 4096 samples are silence.
+        let tone = tone();
+        let mut samples = Samples::new(STEREO_FLOAT);
+        take_packet(&mut samples, Some(&tone), 4096, 0);
+        take_packet(&mut samples, Some(&tone), 4096, 2);
+        assert_eq!(Analyzer::new().bars(&samples, 16), "0".repeat(16));
+    }
+
+    #[test]
+    fn the_loudest_meter_counts_and_one_that_cannot_be_read_ends_the_look() {
+        assert_eq!(loudest([]), (0.0, false));
+        assert_eq!(loudest([Some(0.0)]), (0.0, false));
+        assert_eq!(loudest([Some(0.25)]), (0.25, false));
+        // Apple Music has several sessions, and it is not always the first that plays.
+        assert_eq!(loudest([Some(0.0), Some(0.5), Some(0.25)]), (0.5, false));
+        assert_eq!(loudest([Some(0.5), Some(0.0)]), (0.5, false));
+        // A player is gone: what was read up to it counts, and the meters after it are not read (the script's
+        // foreach ends at the exception).
+        assert_eq!(loudest([None]), (0.0, true));
+        assert_eq!(loudest([Some(0.25), None]), (0.25, true));
+        let mut read = 0;
+        let levels = [Some(0.25), None, Some(0.75), Some(1.0)];
+        assert_eq!(
+            loudest(levels.into_iter().inspect(|_| read += 1)),
+            (0.25, true)
+        );
+        assert_eq!(read, 2);
+    }
+
+    #[test]
+    fn the_bars_move_only_while_a_player_makes_sound() {
+        let mut gate = Gate::default();
+        // A player plays: the spectrum, frame after frame.
+        assert_eq!(gate.frame(0.3), Bars::Spectrum);
+        assert_eq!(gate.frame(1.0), Bars::Spectrum);
+        assert_eq!(gate.frame(0.02), Bars::Spectrum);
+        // It stops: one line of empty bars, and nothing after that, whatever else plays on the PC.
+        assert_eq!(gate.frame(0.0), Bars::Rest);
+        assert_eq!(gate.frame(0.0), Bars::Nothing);
+        assert_eq!(gate.frame(0.0001), Bars::Nothing);
+        // It plays again.
+        assert_eq!(gate.frame(0.2), Bars::Spectrum);
+        assert_eq!(gate.frame(0.0), Bars::Rest);
+        assert_eq!(gate.frame(0.0), Bars::Nothing);
+    }
+
+    #[test]
+    fn a_player_is_silent_below_a_level_of_0_0005() {
+        let first = |peak: f32| Gate::default().frame(peak);
+        // The script: bool silent = peak < 0.0005f;
+        assert_eq!(first(0.0), Bars::Rest);
+        assert_eq!(first(0.0004), Bars::Rest);
+        assert_eq!(first(0.000_499), Bars::Rest);
+        assert_eq!(first(0.0005), Bars::Spectrum);
+        assert_eq!(first(0.000_501), Bars::Spectrum);
+        // A quiet passage is sound: -60 dB and -46 dB.
+        assert_eq!(first(0.001), Bars::Spectrum);
+        assert_eq!(first(0.005), Bars::Spectrum);
+        assert_eq!(first(1.0), Bars::Spectrum);
+    }
+
+    #[test]
+    fn without_a_player_making_sound_the_first_frame_is_one_line_of_empty_bars() {
+        // As the script starts (wasSilent = false): the widget gets its empty bars once.
+        let mut gate = Gate::default();
+        assert_eq!(gate.frame(0.0), Bars::Rest);
+        assert_eq!(gate.frame(0.0), Bars::Nothing);
+    }
+
+    #[test]
+    fn bars_that_are_up_come_down_once_when_the_capture_is_lost() {
+        let mut gate = Gate::default();
+        gate.frame(0.3);
+        assert!(gate.capture_lost());
+        // They are down now: not again for the next failure, nor when the player turns out to be silent.
+        assert!(!gate.capture_lost());
+        assert_eq!(gate.frame(0.0), Bars::Nothing);
+        // Lost while the bars were resting: nothing to bring down.
+        let mut gate = Gate::default();
+        gate.frame(0.3);
+        gate.frame(0.0);
+        assert!(!gate.capture_lost());
+        // And with a new capture the bars move again as soon as the player makes sound.
+        assert_eq!(gate.frame(0.3), Bars::Spectrum);
+    }
+
+    #[test]
+    fn vis_off_lets_go_of_the_capture_and_vis_on_does_not_bring_one() {
+        // The visualizer is on from the start, as in the script, with nothing captured yet.
+        let mut vis = Visualizer::<&str>::new();
+        assert!(vis.on);
+        assert_eq!(vis.capture, None);
+        vis.capture = Some("capture");
+        // On while it is on: the capture stays.
+        vis.switch(true);
+        assert!(vis.on);
+        assert_eq!(vis.capture, Some("capture"));
+        // Off: the capture goes, so that the bridge sleeps.
+        vis.switch(false);
+        assert!(!vis.on);
+        assert_eq!(vis.capture, None);
+        vis.switch(false);
+        assert_eq!((vis.on, vis.capture), (false, None));
+        // On again: only the switch. The capture is opened by the next step.
+        vis.switch(true);
+        assert_eq!((vis.on, vis.capture), (true, None));
+    }
+
+    #[test]
+    fn vis_off_stops_the_capture_itself() {
+        // What stops a capture is letting go of it (Capture's Drop).
+        struct Running<'a>(&'a std::cell::Cell<bool>);
+        impl Drop for Running<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
+        let running = std::cell::Cell::new(true);
+        let mut vis = Visualizer::new();
+        vis.capture = Some(Running(&running));
+        vis.switch(true);
+        assert!(running.get());
+        vis.switch(false);
+        assert!(!running.get());
+    }
+
+    #[test]
+    fn a_volume_above_nothing_also_unmutes() {
+        let volume = |level: f32| mix(Command::Volume(level));
+        // The script: av.SetMasterVolume(v, ref ctx); if (v > 0) av.SetMute(false, ref ctx);
+        for level in [0.35, 1.0, 0.001, f32::MIN_POSITIVE] {
+            assert_eq!(
+                volume(level),
+                Some(Mix {
+                    volume: Some(level),
+                    mute: Some(false)
+                }),
+                "{level}"
+            );
+        }
+        // Down to nothing: whether it is muted stays as it is.
+        assert_eq!(
+            volume(0.0),
+            Some(Mix {
+                volume: Some(0.0),
+                mute: None
+            })
+        );
+    }
+
+    #[test]
+    fn mute_leaves_the_volume_alone_and_vis_leaves_the_mixer_alone() {
+        for muted in [true, false] {
+            assert_eq!(
+                mix(Command::Mute(muted)),
+                Some(Mix {
+                    volume: None,
+                    mute: Some(muted)
+                })
+            );
+        }
+        assert_eq!(mix(Command::Vis(true)), None);
+        assert_eq!(mix(Command::Vis(false)), None);
+    }
+
+    #[test]
+    fn what_a_line_from_stdin_does_to_the_mixer() {
+        let does = |line: &str| match parse_command(line) {
+            Some(Ok(command)) => mix(command).map(|mix| (mix.volume, mix.mute)),
+            _ => None,
+        };
+        assert_eq!(does("vol 0.35\n"), Some((Some(0.35), Some(false))));
+        assert_eq!(does("vol 7"), Some((Some(1.0), Some(false))));
+        assert_eq!(does("vol 0"), Some((Some(0.0), None)));
+        assert_eq!(does("vol -3"), Some((Some(0.0), None)));
+        assert_eq!(does("mute 1"), Some((None, Some(true))));
+        assert_eq!(does("mute 0"), Some((None, Some(false))));
+        for line in ["vis on", "vis off", "vol abc", "play", ""] {
+            assert_eq!(does(line), None, "{line:?}");
+        }
     }
 
     fn written(log: &Log<Vec<u8>>) -> Vec<String> {

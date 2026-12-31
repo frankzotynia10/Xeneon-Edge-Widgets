@@ -1,5 +1,5 @@
 // Apple Music helper for the Xeneon Edge widget.
-// Reads the Apple Music session from Windows' media controls (via smtc.ps1)
+// Reads the Apple Music session from Windows' media controls (via edge-native.exe, or smtc.ps1 without it)
 // and serves now-playing state + controls to the iCUE widget on ws://localhost:6790.
 'use strict';
 // Runs standalone (`node index.js`) or loaded by the combined Edge helper (edge-helper/index.js).
@@ -12,6 +12,7 @@ const http = require('http');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
+const { mediaBridgeChooser } = require('../../edge-helper/native.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -146,8 +147,9 @@ function startServers() {
   }
 }
 
-// ---------- SMTC bridge (PowerShell child process) ----------
+// ---------- SMTC bridge (edge-native.exe when it's there, else the PowerShell script smtc.ps1) ----------
 let bridge = null;
+const bridgeRuns = mediaBridgeChooser({ dir: DIR, native: config.native, appMatch: APP_MATCH, exists: fs.existsSync, log, stopping: () => stopping });
 
 function sendCommand(cmd) {
   if (!bridge || !bridge.stdin.writable) return;
@@ -200,23 +202,36 @@ function onBridgeState(s) {
   if (changed) { state.position = s.position || 0; state.positionAt = now; broadcast(); }
 }
 
-function startBridge() {
-  const script = path.join(DIR, 'smtc.ps1');
-  bridge = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-AppMatch', APP_MATCH],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  log(`Started media bridge (pid ${bridge.pid})`);
-  readline.createInterface({ input: bridge.stdout }).on('line', line => {
+// bridgeRuns (edge-helper/native.js) says what to run and what to do when it stops; this only does the running.
+function startBridge(run = bridgeRuns.next()) {
+  if (!run) return;   // the helper is stopping
+  let child, over = false;
+  // Without a pid it never started. The exe is then replaced by the script right away.
+  const neverStarted = e => {
+    if (over) return;
+    over = true;
+    if (bridge === child) bridge = null;
+    const instead = bridgeRuns.launchFailed(run, e);
+    if (instead) startBridge(instead);
+  };
+  try {
+    child = spawn(run.file, run.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (e) { return neverStarted(e); }
+  bridge = child;
+  if (child.pid !== undefined) log(`Started media bridge (pid ${child.pid}) via ${run.via}`);
+  readline.createInterface({ input: child.stdout }).on('line', line => {
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
     if (msg.type === 'state') onBridgeState(msg);
   });
-  readline.createInterface({ input: bridge.stderr }).on('line', line => { if (line.trim()) log('bridge:', line.trim()); });
-  bridge.on('error', e => log('Bridge failed to launch:', e.message));
-  bridge.on('exit', code => {
-    bridge = null;
-    if (stopping) return;
-    log(`Media bridge exited (code ${code}), restarting in 3s`);
-    setTimeout(startBridge, 3000);
+  readline.createInterface({ input: child.stderr }).on('line', line => { if (line.trim()) log('bridge:', line.trim()); });
+  child.on('error', e => { if (child.pid === undefined) neverStarted(e); else log('Media bridge error:', e.message); });
+  child.on('exit', code => {
+    if (over) return;
+    over = true;
+    if (bridge === child) bridge = null;
+    const delay = bridgeRuns.exited(run, code);
+    if (delay !== null) setTimeout(startBridge, delay);
   });
 }
 

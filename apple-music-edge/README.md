@@ -3,10 +3,10 @@
 > **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Two parts:
-- `helper/`: a small Node script that serves Apple Music to the widget on `ws://localhost:6790`. You don't need an Apple account or API key. It runs three hidden PowerShell bridges:
-  - `smtc.ps1` reads now playing (title, artwork, progress) from Windows' media controls.
-  - `uia.ps1` controls Apple Music through Windows UI Automation, the accessibility API screen readers use. This covers favorite, seeking and the library browser. It doesn't move your mouse or type.
-  - `audio.ps1` captures what Windows is playing for the visualizer and sets Apple Music's volume in the Windows volume mixer.
+- `helper/`: a small Node script that serves Apple Music to the widget on `ws://localhost:6790`. You don't need an Apple account or API key. It runs three hidden bridges:
+  - The media bridge reads now playing (title, artwork, progress) from Windows' media controls. It's `edge-native.exe`, a small native program, or the PowerShell script `smtc.ps1` where the exe isn't there.
+  - `uia.ps1` (PowerShell) controls Apple Music through Windows UI Automation, the accessibility API screen readers use. This covers favorite, seeking and the library browser. It doesn't move your mouse or type.
+  - `audio.ps1` (PowerShell) captures what Windows is playing for the visualizer and sets Apple Music's volume in the Windows volume mixer.
 - `widget/`: the iCUE widget.
 
 Works with the Apple Music app from the Microsoft Store.
@@ -52,7 +52,13 @@ node index.js        # first run in a visible window
 ```
 You should see `Now playing: ...` once Apple Music is playing. Then press Ctrl+C. The [combined Edge helper](../edge-helper/README.md) runs it at login from then on. Logs go to `helper\helper.log`.
 
-`config.json` is optional; copy `config.example.json` to start. It holds the port, `bars` (visualizer bar count), `artworkLookup`, and `appMatch` (a regex on the Windows media app ID).
+`config.json` is optional; copy `config.example.json` to start. It holds the port, `bars` (visualizer bar count), `artworkLookup`, `appMatch` (the players to show: names to look for in the Windows media app ID, separated by `|`) and `native`.
+
+The media bridge is `edge-native.exe` (source in `../edge-native`). It takes a few MB of memory where PowerShell took about 100, and it hears about changes from Windows instead of asking several times a second. `helper.log` says which one runs: `Started media bridge (pid ...) via edge-native` or `via powershell`.
+- The installed Edge Dashboard ships the exe. A git checkout without it uses `helper/smtc.ps1` automatically; to get the exe there too, run `cargo build --release` in `edge-native/` (needs [Rust](https://rustup.rs)).
+- If the exe can't start, or stops three times in a row within 10 seconds of starting, the script takes over until the helper restarts.
+- To force the script, set `"native": false` in `config.json`.
+- An `appMatch` written as a regex keeps using the script, because only the script reads it as one. The exe gets plain names: letters, digits, spaces, `-` and `_`, separated by `|`.
 
 ## 2. Widget
 1. `apple-music.icuewidget` is already built. To rebuild after edits, run `icuewidget package widget`.

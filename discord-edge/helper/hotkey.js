@@ -1,12 +1,7 @@
 // Presses a key combo (Discord's Go Live keybind): with edge-native.exe when it's there, else with sendkeys.ps1.
 'use strict';
 const path = require('path');
-
-// The installer puts the exe in <install root>/edge-native; in a checkout it's where cargo builds it.
-function findNative(dir, exists) {
-  const home = path.join(dir, '..', '..', 'edge-native');
-  return [path.join(home, 'edge-native.exe'), path.join(home, 'target', 'release', 'edge-native.exe')].find(p => exists(p)) || null;
-}
+const { findNative } = require('../../edge-helper/native.js');
 
 // Every option has to be handed in under its own name: a misspelled or forgotten one must not go unnoticed.
 // Without `native`, "native": false in config.json would quietly be ignored and the exe used anyway.
@@ -60,4 +55,4 @@ function pressHotkey(vks, options) {
   });
 }
 
-module.exports = { pressHotkey, findNative };
+module.exports = { pressHotkey };

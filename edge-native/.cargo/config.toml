@@ -1,0 +1,4 @@
+# Link the C runtime statically, so the exe runs on a PC without the VC++ redistributable.
+# Cargo only reads this file when it runs from inside edge-native/ (not with --manifest-path from elsewhere).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

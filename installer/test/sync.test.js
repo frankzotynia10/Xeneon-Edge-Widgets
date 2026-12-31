@@ -26,7 +26,7 @@ test('your files come along once and are never overwritten', () => {
 test('every git-ignored settings file is brought along', () => {
   const root = path.join(__dirname, '..', '..');
   const rules = fs.readFileSync(path.join(root, '.gitignore'), 'utf8').split(/\r?\n/).map(l => l.trim().replace(/\/$/, ''))
-    .filter(l => l && !l.startsWith('#') && !/^(node_modules|\*\.|archive|reference|\.claude|BACKLOG|installer)/.test(l));
+    .filter(l => l && !l.startsWith('#') && !/^(node_modules|\*\.|archive|reference|\.claude|BACKLOG|installer|edge-native)/.test(l));
   for (const r of rules) assert.ok(YOURS.some(y => r.startsWith('**/helper/') ? y.endsWith(r.slice(2)) : y === r), r);
 });
 

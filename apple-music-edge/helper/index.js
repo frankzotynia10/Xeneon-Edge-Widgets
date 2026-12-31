@@ -12,7 +12,7 @@ const http = require('http');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
-const { mediaBridge, audioBridge } = require('../../edge-helper/native.js');
+const { mediaBridge, audioBridge, dropFailedWrites } = require('../../edge-helper/native.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -221,6 +221,8 @@ function startChild(name, script, args, onLine) {
     const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(DIR, script), ...args],
       { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     child.proc = proc;
+    // A line written just as the bridge stops must not end the helper (see dropFailedWrites). The exit below restarts it.
+    dropFailedWrites(proc, e => log(`${name} bridge: a line written to it was lost:`, e.message));
     log(`Started ${name} bridge (pid ${proc.pid})`);
     readline.createInterface({ input: proc.stdout }).on('line', onLine);
     readline.createInterface({ input: proc.stderr }).on('line', line => { if (line.trim()) log(`${name}:`, line.trim()); });

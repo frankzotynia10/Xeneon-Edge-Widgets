@@ -1575,6 +1575,23 @@ mod tests {
     }
 
     #[test]
+    fn the_vis_lines_from_stdin_work_the_switch() {
+        // These lines open no sound device and touch no volume. No player is looked for either.
+        let now = Instant::now();
+        let options = parse(&["--process-match", "no-such-player-xyz"]).unwrap();
+        let mut bridge = Bridge::new(options, now);
+        assert!(bridge.vis.on);
+        bridge.command("vis off\n", now).unwrap();
+        assert!(!bridge.vis.on);
+        // A line that is no command changes nothing.
+        bridge.command("play\n", now).unwrap();
+        assert!(!bridge.vis.on);
+        bridge.command("vis on\r\n", now).unwrap();
+        assert!(bridge.vis.on);
+        assert!(bridge.vis.capture.is_none());
+    }
+
+    #[test]
     fn a_volume_above_nothing_also_unmutes() {
         let volume = |level: f32| mix(Command::Volume(level));
         // The script: av.SetMasterVolume(v, ref ctx); if (v > 0) av.SetMute(false, ref ctx);

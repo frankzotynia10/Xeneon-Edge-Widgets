@@ -17,7 +17,7 @@ The installed Edge Dashboard sets all of this up by itself, in `%LOCALAPPDATA%\E
 
 This folder also holds the startup watchdog (`watchdog.js`, `run-watchdog.vbs`, `install-watchdog.ps1`, log in `watchdog.log`) and `sleep-toggle.vbs`.
 
-Each widget keeps its own folder, config and log, so the widgets didn't change. Apple Music's PowerShell bridges (`smtc.ps1`, `uia.ps1`, `audio.ps1`) are still separate child processes. That way, a slow library browse can't freeze now-playing or the visualizer.
+Each widget keeps its own folder, config and log, so the widgets didn't change. Apple Music's bridges are still separate child processes: the media bridge (`edge-native.exe smtc`, or the PowerShell script `smtc.ps1` when the exe isn't there or can't be used) and the two PowerShell scripts `uia.ps1` and `audio.ps1`. That way, a slow library browse can't freeze now-playing or the visualizer.
 
 - **Startup and restarts:** the "Edge Widget Helpers" scheduled task (`watchdog.js` here, registered by `install-watchdog.ps1`, or by the installed app) starts this at login and checks it every 5 minutes. It restarts the helper if the process is gone or no widget answers. If only some don't answer, it names them in `watchdog.log` and leaves the helper running.
 - **If one widget breaks:** if a widget fails to start or throws an error, it's logged in `edge-helper.log` (naming which widget) and the others keep running. Too many errors in a minute makes the helper exit, so the watchdog restarts it cleanly.

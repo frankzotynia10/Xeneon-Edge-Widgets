@@ -4,6 +4,8 @@
 // sendkeys presses a key combo via SendInput using hardware scan codes, like discord-edge/helper/sendkeys.ps1.
 // Exit codes: 0 = sent, 1 = SendInput failed, 2 = bad arguments (nothing is pressed).
 
+use std::ffi::OsString;
+use std::io::{self, Write};
 use std::process::ExitCode;
 use std::thread::sleep;
 use std::time::Duration;
@@ -29,6 +31,22 @@ enum Command {
 struct Key {
     vk: u16,
     scan: u16,
+}
+
+/// Writes one line and ignores a write that fails. println! and eprintln! panic on a failed write (a closed
+/// pipe is enough), and with panic = "abort" that would end the process on the spot instead of with its exit code.
+fn write_line(mut to: impl Write, line: &str) {
+    let _ = writeln!(to, "{line}");
+}
+
+/// The arguments as Strings. One that is not valid Unicode is a bad argument; std::env::args would panic on it.
+fn unicode_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Vec<String>, String> {
+    args.into_iter()
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|bad| format!("argument {bad:?} is not valid Unicode"))
+        })
+        .collect()
 }
 
 /// Parses the arguments after the program name. Pure: no Win32 calls, nothing is pressed.
@@ -107,48 +125,48 @@ fn send_key(scan: u16, up: bool) -> bool {
 
 /// Presses the keys in order, holds them, and releases them in reverse order. False when any SendInput call failed.
 /// A key that was pressed is always released again, so a failure never leaves a modifier held down.
+/// Failures are only reported once everything is released: no output goes between a key down and its key up.
 fn send_combo(keys: &[Key]) -> bool {
-    let mut ok = true;
+    let mut failures = Vec::new();
     let mut pressed = 0;
     for key in keys {
         if !send_key(key.scan, false) {
-            eprintln!(
-                "edge-native: SendInput down failed for {}: {}",
-                key.vk,
-                std::io::Error::last_os_error()
-            );
-            ok = false;
+            failures.push(("down", key.vk, io::Error::last_os_error()));
             break;
         }
         pressed += 1;
         sleep(KEY_GAP);
     }
-    if ok {
+    if failures.is_empty() {
         sleep(HOLD);
     }
     for key in keys[..pressed].iter().rev() {
         if !send_key(key.scan, true) {
-            eprintln!(
-                "edge-native: SendInput up failed for {}: {}",
-                key.vk,
-                std::io::Error::last_os_error()
-            );
-            ok = false;
+            failures.push(("up", key.vk, io::Error::last_os_error()));
         }
         sleep(KEY_GAP);
     }
-    ok
+    for (direction, vk, error) in &failures {
+        write_line(
+            io::stderr(),
+            &format!("edge-native: SendInput {direction} failed for {vk}: {error}"),
+        );
+    }
+    failures.is_empty()
 }
 
 fn bad_arguments(message: &str) -> ExitCode {
-    eprintln!("edge-native: {message}\n{USAGE}");
+    write_line(io::stderr(), &format!("edge-native: {message}\n{USAGE}"));
     ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
-    let vks = match parse_args(std::env::args().skip(1)) {
+    let vks = match unicode_args(std::env::args_os().skip(1)).and_then(parse_args) {
         Ok(Command::Version) => {
-            println!("edge-native {}", env!("CARGO_PKG_VERSION"));
+            write_line(
+                io::stdout(),
+                concat!("edge-native ", env!("CARGO_PKG_VERSION")),
+            );
             return ExitCode::SUCCESS;
         }
         Ok(Command::SendKeys(vks)) => vks,
@@ -166,10 +184,65 @@ fn main() -> ExitCode {
     }
 }
 
-// These tests cover argument handling only. Nothing here may call SendInput or press a key.
+// These tests cover argument handling and the output helper only. Nothing here may call SendInput or press a key.
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::ffi::OsStringExt;
+
+    /// A writer whose pipe is gone: every write fails.
+    struct Broken;
+    impl Write for Broken {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn write_line_writes_the_line() {
+        let mut out = Vec::new();
+        write_line(&mut out, "edge-native 1.2.3");
+        assert_eq!(out, b"edge-native 1.2.3\n");
+    }
+
+    #[test]
+    fn a_failed_write_does_not_panic() {
+        write_line(Broken, "edge-native: SendInput down failed for 17");
+    }
+
+    #[test]
+    fn unicode_arguments_pass_through_in_order() {
+        let args = ["sendkeys", "17", "80"].map(OsString::from);
+        assert_eq!(
+            unicode_args(args),
+            Ok(vec!["sendkeys".to_string(), "17".into(), "80".into()])
+        );
+        assert_eq!(unicode_args(Vec::new()), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn an_argument_that_is_not_unicode_is_a_bad_argument() {
+        let lone_surrogate = OsString::from_wide(&[0xD800]);
+        for args in [
+            vec![OsString::from("sendkeys"), lone_surrogate.clone()],
+            vec![
+                OsString::from("sendkeys"),
+                "17".into(),
+                lone_surrogate.clone(),
+            ],
+            vec![lone_surrogate.clone()],
+            vec![OsString::from("--version"), lone_surrogate.clone()],
+        ] {
+            let parsed = unicode_args(args).and_then(parse_args);
+            assert!(
+                matches!(&parsed, Err(message) if message.contains("not valid Unicode")),
+                "{parsed:?}"
+            );
+        }
+    }
 
     fn parse(args: &[&str]) -> Result<Command, String> {
         parse_args(args.iter().map(|a| a.to_string()))

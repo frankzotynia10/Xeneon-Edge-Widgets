@@ -13,6 +13,7 @@ const http = require('http');
 const { randomUUID } = require('crypto');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
+const { pressHotkey: sendHotkey } = require('./hotkey');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -467,16 +468,10 @@ function vkFor(key) {
   if (/^[a-z0-9]$/.test(k)) return k.toUpperCase().charCodeAt(0);
   throw new Error(`Unsupported key "${key}" in goLiveKeys`);
 }
+// hotkey.js does the pressing: with edge-native.exe when it's there, else with sendkeys.ps1 ("native": false forces the script).
+const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 function pressHotkey(keys) {
-  const vks = keys.map(vkFor);
-  const script = path.join(DIR, 'sendkeys.ps1');
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...vks.map(String)],
-    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '';
-  child.stdout.on('data', d => { out += d; });
-  child.stderr.on('data', d => { out += d; });
-  child.on('error', e => log('Hotkey failed to launch:', e.message));
-  child.on('exit', code => log(`Hotkey sent (exit ${code})${out.trim() ? ': ' + out.trim() : ''}`));
+  sendHotkey(keys.map(vkFor), { dir: DIR, native: config.native, spawn, exists: isFile, log });
 }
 
 // ---------- widget actions ----------

@@ -40,3 +40,7 @@ edge-dashboard/layout.json
 # Installer build
 installer/stage/
 installer/dist/
+
+# edge-native build output; build with cargo build --release in edge-native/
+edge-native/target/
+edge-native/edge-native.exe

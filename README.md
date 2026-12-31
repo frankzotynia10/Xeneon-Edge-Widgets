@@ -71,7 +71,7 @@ A widget can't start programs or read other apps on its own. So one Node process
 - **Watchdog:** a scheduled task starts the helper at login and restarts it if it stops.
 - **Sleep cover:** the helper also provides an Edge "sleep cover", a dimmed wallpaper you toggle from a hotkey or Stream Deck. See [edge-helper/README.md](edge-helper/README.md).
 
-Folder layout: `widget/` is the iCUE widget source (HTML, manifest, translations) and `helper/` is that widget's part of the helper. Rebuild a package with `icuewidget package widget` in the widget's folder. For the App Launcher, edit `widget-src/` and run `node build.js`.
+Folder layout: `widget/` is the iCUE widget source (HTML, manifest, translations) and `helper/` is that widget's part of the helper. Rebuild a package with `icuewidget package widget` in the widget's folder. For the App Launcher, edit `widget-src/` and run `node build.js`. `edge-native/` is a small Rust program that presses the Discord Go Live keybind; the installer ships it built, and in a checkout it's optional (`cargo build --release` in that folder).
 
 ## Stream Deck: WoW raid markers
 `wow-streamdeck/` has 46 original key icons:

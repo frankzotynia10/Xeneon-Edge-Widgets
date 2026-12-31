@@ -54,6 +54,9 @@ Check 'helper task moved' ((Get-ScheduledTask 'Edge Widget Helpers').Actions[0].
 Check 'login task moved' (Wait-For { (Get-ScheduledTask 'Edge Dashboard').Actions[0].Execute.Trim('"') -eq $exe } 30)
 $hooks = Get-Content "$env:USERPROFILE\.claude\settings.json" -Raw
 Check 'hook moved' ($hooks.Contains('EdgeDashboard/claude-edge/hook.js') -and -not $hooks.Contains('xeneon-edge/claude-edge'))
+$native = "$app\edge-native\edge-native.exe"
+$nativeVersion = if (Test-Path $native) { try { & $native --version } catch { $null } }
+Check "native helper ships and runs ($nativeVersion)" ($nativeVersion -and $LASTEXITCODE -eq 0)
 
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;

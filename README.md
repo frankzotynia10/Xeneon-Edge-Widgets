@@ -5,7 +5,7 @@ Widgets for the Corsair Xeneon Edge, with or without iCUE, the background helper
 | Widget | What it does | Folder |
 |---|---|---|
 | **Discord voice** | Mute, deafen, Go Live and leave. Shows who's in your voice channel and who's speaking. | `discord-edge/` |
-| **Apple Music** | Now playing with album art, playback controls, an audio visualizer and library browsing. | `apple-music-edge/` |
+| **Apple Music** | Now playing with album art, playback controls, an audio visualizer and library browsing. Also works in part with [apple-music-rust](https://github.com/cheditx/apple-music-rust). | `apple-music-edge/` |
 | **Notifications** | Your recent Windows notifications (Outlook, Teams, Discord and more). | `notifications-edge/` |
 | **Sensor Box** | GPU and CPU temperature and load, VRAM, system memory, and FPS while you're in a game. | `sensor-box-edge/` |
 | **Teams** | Meeting controls (mute, camera, hand, leave), with an optional calendar on the L and XL sizes. | `teams-edge/` |
@@ -69,9 +69,10 @@ A widget can't start programs or read other apps on its own. So one Node process
 | Homelab | 6796 |
 
 - **Watchdog:** a scheduled task starts the helper at login and restarts it if it stops.
+- **Native helper:** `edge-native.exe`, a small Rust program, presses the Discord Go Live keybind and reads now playing for Apple Music. Its media bridge takes about 3 MB of memory where the PowerShell script it replaced took about 100. The scripts are still there: the helper switches to them by itself if the exe is missing or won't run.
 - **Sleep cover:** the helper also provides an Edge "sleep cover", a dimmed wallpaper you toggle from a hotkey or Stream Deck. See [edge-helper/README.md](edge-helper/README.md).
 
-Folder layout: `widget/` is the iCUE widget source (HTML, manifest, translations) and `helper/` is that widget's part of the helper. Rebuild a package with `icuewidget package widget` in the widget's folder. For the App Launcher, edit `widget-src/` and run `node build.js`. `edge-native/` is a small Rust program that presses the Discord Go Live keybind and reads now playing for Apple Music; the installer ships it built, and in a checkout it's optional (`cargo build --release` in that folder).
+Folder layout: `widget/` is the iCUE widget source (HTML, manifest, translations) and `helper/` is that widget's part of the helper. Rebuild a package with `icuewidget package widget` in the widget's folder. For the App Launcher, edit `widget-src/` and run `node build.js`. `edge-native/` is the native helper's source; the installer ships it built, and in a checkout it's optional (`cargo build --release` in that folder).
 
 ## Stream Deck: WoW raid markers
 `wow-streamdeck/` has 46 original key icons:

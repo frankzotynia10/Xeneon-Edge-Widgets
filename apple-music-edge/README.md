@@ -13,7 +13,7 @@ Works with the Apple Music app from the Microsoft Store.
 
 It also partly works with [apple-music-rust](https://github.com/cheditx/apple-music-rust):
 - **Works:** now playing, play/pause, previous/next, seeking, the visualizer and volume.
-- **Doesn't work:** favorite and the library, which use Apple's own window.
+- **Doesn't work:** favorite (the star) and the library: playlists, search, and playing or shuffling from them. The helper does these by reading the buttons in Apple's own window, and apple-music-rust gives other programs no way to reach them yet. The star stays greyed out and the library says Apple Music is not open.
 - **Close Apple's app first.** With both open, the widget shows whichever Windows lists first.
 - **Leave its Bit-perfect setting off** if you want the visualizer. It takes the sound card for itself, so there is nothing to capture.
 - **Keep `apple-music-rust` in the file name.** That's how the helper finds it.

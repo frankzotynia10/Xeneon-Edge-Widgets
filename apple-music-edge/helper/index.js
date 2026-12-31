@@ -12,7 +12,7 @@ const http = require('http');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
-const { mediaBridge } = require('../../edge-helper/native.js');
+const { mediaBridge, audioBridge } = require('../../edge-helper/native.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -48,7 +48,7 @@ const state = {
   art: null,
   // from the UI Automation bridge (uia.ps1)
   ui: false, shuffle: false, repeat: 'off', favorite: null,
-  // from the audio bridge (audio.ps1)
+  // from the audio bridge (edge-native.exe audio, or audio.ps1)
   volume: 1, muted: false, volumeAvailable: false
 };
 
@@ -266,7 +266,26 @@ function onUiLine(line) {
   }
 }
 
-// ---------- audio bridge: visualizer + Apple Music volume ----------
+// ---------- audio bridge: visualizer + Apple Music volume (edge-native.exe when it's there, else audio.ps1) ----------
+// audioBridge (edge-helper/native.js) picks what runs it, starts it, and starts it again when it stops, as mediaBridge
+// does for now playing. To the rest of this file it is a child like startChild's: proc, send and onStart.
+function startAudio(onLine) {
+  const child = {
+    get proc() { return runner.child(); },
+    send(line) { const proc = this.proc; if (proc && proc.stdin.writable) proc.stdin.write(line + '\n'); }
+  };
+  const runner = audioBridge({
+    dir: DIR, native: config.native, bands: config.bars || 48, processMatch: PROCESS_MATCH, exists: fs.existsSync, log, stopping: () => stopping, spawn, setTimeout,
+    started(proc) {
+      readline.createInterface({ input: proc.stdout }).on('line', onLine);
+      readline.createInterface({ input: proc.stderr }).on('line', line => { if (line.trim()) log('audio:', line.trim()); });
+      if (child.onStart) child.onStart();
+    }
+  });
+  setImmediate(() => runner.start());
+  return child;
+}
+
 let audio = null, visOn = null, lastVis = '';
 function audioSend(line) { if (audio) audio.send(line); }
 
@@ -397,7 +416,7 @@ if (!HOSTED) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
-// The combined Edge helper calls this when it exits, so the PowerShell bridges go with it.
+// The combined Edge helper calls this when it exits, so the bridges go with it.
 module.exports = { stop: stopBridges };
 
 startServers();
@@ -407,7 +426,7 @@ ui.onExit = () => {
   for (const [, p] of uiPending) { clearTimeout(p.timer); p.reject(new Error('Apple Music controls restarted')); }
   uiPending.clear(); state.ui = false; broadcast();
 };
-audio = startChild('audio', 'audio.ps1', ['-Bands', String(config.bars || 48), '-ProcessMatch', PROCESS_MATCH], onAudioLine);
+audio = startAudio(onAudioLine);
 audio.onStart = () => { visOn = null; setTimeout(updateVis, 3000); };
 
 // Leave a trace in helper.log if this process dies, so overnight stops can be diagnosed.

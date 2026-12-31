@@ -34,7 +34,7 @@ Things to know about single pictures:
 - **App Launcher** uses `launcher-edge/widget-src/index.html` and its own `?apps=` preview switch. The built widget is made by `build.js` from the Start menu of the PC it runs on, and isn't in git.
 - **Timer** has no helper. Its countdown is the value the widget itself saves in `localStorage`, put there before it starts.
 - **Deck** shows a sample first profile, with the WoW profile from `deck.example.json` as the second one.
-- Animations (the Claude spinner, the Teams recording dot) are caught wherever they are, so those pictures differ by a few pixels from run to run.
+- Animations (the Claude spinner, the Teams recording dot) are caught wherever they are, so a picture can differ by a few pixels from run to run. The rest of what is drawn is the same every time.
 
 ## The sample data
 All of it is in `samples.js`. Above each sample is the file and function whose output it copies, so its shape can be checked against the helper's code.

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('node:events');
-const { findNative, mediaBridgeChooser, mediaBridge } = require('../native');
+const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -548,4 +548,281 @@ test('mediaBridge: in any order of events there is one bridge at most, and one r
   }
   // The runs did get to every corner.
   assert.ok(spawned > 100000 && viaScript > 20000 && relaunchWaits > 2000 && stopped > 5000, JSON.stringify({ spawned, viaScript, relaunchWaits, stopped }));
+});
+
+// ---------- the audio bridge: the same chooser and the same running, with its own script, arguments and lines ----------
+
+const PLAYERS = 'AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust|AppleMusic|iTunes|apple-music-rust';   // what index.js makes of the default appMatch
+const audioScriptArgs = (bands, processMatch) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(DIR, 'audio.ps1'), '-Bands', String(bands), '-ProcessMatch', processMatch];
+const audioExeArgs = (bands, processMatch) => ['audio', '--bands', String(bands), '--process-match', processMatch];
+
+function audioSetup({ files = [INSTALLED], native, bands = 48, processMatch = PLAYERS } = {}) {
+  const t = { files, stopping: false, time: 0, logs: [] };
+  t.chooser = audioBridgeChooser({
+    dir: DIR, native, bands, processMatch, exists: p => t.files.includes(p), log: (...a) => t.logs.push(a.join(' ')),
+    stopping: () => t.stopping, now: () => t.time
+  });
+  t.run = (ms, code = 1) => {
+    const run = t.chooser.next();
+    t.time += ms;
+    const wait = t.chooser.exited(run, code);
+    if (wait !== null) t.time += wait;
+    return { via: run.via, wait };
+  };
+  t.runs = (ms, times) => Array.from({ length: times }, () => t.run(ms).via);
+  return t;
+}
+
+test('audio: with the exe there, it runs the bridge with audio, the bars and the names to look for', () => {
+  const t = audioSetup();
+  assert.deepEqual(plan(t.chooser.next()), ['edge-native', INSTALLED, ['audio', '--bands', '48', '--process-match', PLAYERS]]);
+  assert.deepEqual(plan(audioSetup({ files: [BUILT], bands: 24, processMatch: 'My Player|foo_bar-2' }).chooser.next()), ['edge-native', BUILT, audioExeArgs(24, 'My Player|foo_bar-2')]);
+  for (const bands of [1, 256]) assert.deepEqual(plan(audioSetup({ bands }).chooser.next()), ['edge-native', INSTALLED, audioExeArgs(bands, PLAYERS)]);
+  for (const native of [true, undefined]) assert.equal(audioSetup({ native }).chooser.next().via, 'edge-native');
+  assert.deepEqual(t.logs, []);
+});
+
+test('audio rule 1: native: false always uses the script, exactly as before', () => {
+  const t = audioSetup({ files: [INSTALLED, BUILT], native: false });
+  // What index.js ran before there was an exe: audio.ps1 -Bands 48 -ProcessMatch <names>.
+  assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(DIR, 'audio.ps1'), '-Bands', '48', '-ProcessMatch', PLAYERS]]);
+  assert.deepEqual(t.runs(60 * SECOND, 5), Array(5).fill('powershell'));
+  assert.ok(!t.logs.some(l => /edge-native|processMatch|bands/.test(l)), t.logs.join('\n'));
+});
+
+test('audio rule 2: a processMatch that is not a plain list of names always uses the script, logged once', () => {
+  for (const processMatch of ['AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust|Apple.*Music', '^iTunes$', 'AppleMusic|', 'a||b', 'Music(Win)?', '', ['AppleMusic'], null]) {
+    const t = audioSetup({ processMatch });
+    assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', audioScriptArgs(48, processMatch)], String(processMatch));
+    assert.deepEqual(t.runs(60 * SECOND, 4), Array(4).fill('powershell'), String(processMatch));
+    assert.deepEqual(t.logs.filter(l => !l.includes('exited')), [`Audio bridge: processMatch ${JSON.stringify(processMatch)} is not a plain list of names, so PowerShell (audio.ps1) runs it instead of edge-native`]);
+  }
+});
+
+test('audio rule 2: a bar count the exe does not take always uses the script, logged once', () => {
+  for (const bands of [0, 257, 500, -1, 12.5, '48', NaN, null]) {
+    const t = audioSetup({ bands });
+    assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', audioScriptArgs(bands, PLAYERS)], String(bands));
+    assert.deepEqual(t.runs(60 * SECOND, 4), Array(4).fill('powershell'), String(bands));
+    assert.deepEqual(t.logs.filter(l => !l.includes('exited')), [`Audio bridge: bands ${JSON.stringify(bands)} is not a whole number from 1 to 256, so PowerShell (audio.ps1) runs it instead of edge-native`]);
+  }
+  // Neither is looked at when native: false already rules the exe out.
+  const off = audioSetup({ native: false, bands: 500, processMatch: 'Apple.*Music' });
+  assert.deepEqual(plan(off.chooser.next()), ['powershell', 'powershell.exe', audioScriptArgs(500, 'Apple.*Music')]);
+  assert.deepEqual(off.logs, []);
+});
+
+test('audio rule 3: without the exe the script runs, and an exe that appears later is picked up', () => {
+  const t = audioSetup({ files: [] });
+  assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', audioScriptArgs(48, PLAYERS)]);
+  assert.deepEqual(t.logs, []);
+  assert.equal(t.run(60 * SECOND).via, 'powershell');
+  t.files = [BUILT];
+  assert.deepEqual(plan(t.chooser.next()), ['edge-native', BUILT, audioExeArgs(48, PLAYERS)]);
+});
+
+test('audio rule 4: an exe that fails to launch hands over to the script right away, for good', () => {
+  const t = audioSetup();
+  const instead = t.chooser.launchFailed(t.chooser.next(), new Error('spawn UNKNOWN'));
+  assert.deepEqual(plan(instead), ['powershell', 'powershell.exe', audioScriptArgs(48, PLAYERS)]);
+  assert.deepEqual(t.logs, ['Audio bridge failed to launch via edge-native, using powershell instead: spawn UNKNOWN']);
+  t.time += 3600 * SECOND;
+  assert.equal(t.chooser.exited(instead, 1), 3000);
+  assert.deepEqual(t.runs(3600 * SECOND, 5), Array(5).fill('powershell'));
+  // A script that fails to launch is tried again after 30 seconds.
+  assert.strictEqual(t.chooser.launchFailed(t.chooser.next(), new Error('spawn powershell.exe ENOENT')), 30000);
+  assert.equal(t.logs.at(-1), 'Audio bridge failed to launch via powershell, trying again in 30s: spawn powershell.exe ENOENT');
+});
+
+test('audio rule 5: an exit is followed by a restart after 3 seconds, and three short exe runs in a row hand over to the script', () => {
+  const t = audioSetup();
+  assert.deepEqual(t.run(60 * SECOND, 0), { via: 'edge-native', wait: 3000 });
+  assert.deepEqual(t.logs, ['Audio bridge exited (code 0), restarting in 3s']);
+  assert.deepEqual(t.runs(9999, 3), ['edge-native', 'edge-native', 'edge-native']);
+  assert.equal(t.logs.at(-1), 'Audio bridge: edge-native stopped within 10s of starting, 3 times in a row. PowerShell (audio.ps1) runs it from here on, until the helper restarts');
+  assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', audioScriptArgs(48, PLAYERS)]);
+  assert.deepEqual(t.runs(3600 * SECOND, 5), Array(5).fill('powershell'));
+  assert.equal(t.logs.filter(l => l.includes('times in a row')).length, 1);
+  // A run of 10 seconds or more in between resets the count.
+  const r = audioSetup();
+  r.runs(100, 2);
+  assert.equal(r.run(10 * SECOND).via, 'edge-native');
+  assert.deepEqual(r.runs(100, 2), ['edge-native', 'edge-native']);
+  assert.equal(r.chooser.next().via, 'edge-native');
+});
+
+test('audio rule 7: nothing is restarted while the helper is stopping', () => {
+  for (const files of [[INSTALLED], []]) {
+    const t = audioSetup({ files });
+    const run = t.chooser.next();
+    t.stopping = true;
+    assert.equal(t.chooser.exited(run, 1), null);
+    assert.equal(t.chooser.launchFailed(run, new Error('spawn UNKNOWN')), null);
+    assert.equal(t.chooser.next(), null);
+    assert.deepEqual(t.logs, [`Audio bridge failed to launch via ${run.via}: spawn UNKNOWN`]);
+  }
+});
+
+test('the two bridges do not share their state: one that lost the exe leaves it to the other', () => {
+  const media = setup(), audio = audioSetup();
+  audio.runs(100, 3);
+  assert.equal(audio.chooser.next().via, 'powershell');
+  assert.equal(media.chooser.next().via, 'edge-native');
+  const both = { media: setup(), audio: audioSetup() };
+  both.media.chooser.launchFailed(both.media.chooser.next(), new Error('spawn UNKNOWN'));
+  assert.equal(both.media.chooser.next().via, 'powershell');
+  assert.equal(both.audio.chooser.next().via, 'edge-native');
+});
+
+test('audio: a misspelled or missing option is refused, and so is the other bridge\'s', () => {
+  const options = { dir: DIR, native: false, bands: 48, processMatch: PLAYERS, exists: () => true, log() {}, stopping: () => false };
+  assert.doesNotThrow(() => audioBridgeChooser(options));
+  for (const name of Object.keys(options)) {
+    const { [name]: _, ...rest } = options;
+    assert.throws(() => audioBridgeChooser(rest), new RegExp(`audioBridgeChooser: option "${name}" (is missing|must be)`), name);
+  }
+  for (const wrong of ['nativ', 'Bands', 'bars', 'processmatch', 'appMatch']) assert.throws(() => audioBridgeChooser({ ...options, [wrong]: 1 }), new RegExp(`audioBridgeChooser: unknown option "${wrong}"`));
+  // And the media bridge does not take the audio bridge's.
+  const media = { dir: DIR, native: false, appMatch: APPLE, exists: () => true, log() {}, stopping: () => false };
+  for (const wrong of ['bands', 'processMatch']) assert.throws(() => mediaBridgeChooser({ ...media, [wrong]: 1 }), new RegExp(`mediaBridgeChooser: unknown option "${wrong}"`));
+  const running = { ...options, native: undefined, spawn() {}, setTimeout() {}, started() {} };
+  assert.doesNotThrow(() => audioBridge(running));
+  for (const name of ['spawn', 'setTimeout', 'started']) {
+    const { [name]: _, ...rest } = running;
+    assert.throws(() => audioBridge(rest), new RegExp(`audioBridge: option "${name}" must be a function`));
+  }
+  const { native: _, ...withoutNative } = running;
+  assert.throws(() => audioBridge(withoutNative), /audioBridgeChooser: option "native" is missing/);
+});
+
+// As bridgeSetup above, for the audio bridge.
+function audioBridgeSetup({ files = [INSTALLED], native, bands = 48, processMatch = PLAYERS } = {}) {
+  const b = { files, stopping: false, time: 0, logs: [], exe: 'ok', script: 'ok', spawned: [], started: [], timers: [], lateErrors: [], spawnedWhileStopping: 0 };
+  const spawn = (file, args, options) => {
+    if (b.stopping) b.spawnedWhileStopping++;
+    const kind = file === 'powershell.exe' ? 'script' : 'exe';
+    if (b[kind] === 'throw') throw new Error(`spawn ${kind === 'exe' ? 'UNKNOWN' : 'powershell.exe ENOENT'}`);
+    const child = new EventEmitter();
+    Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? 2000 + b.spawned.length : undefined });
+    b.spawned.push(child);
+    if (!child.alive) b.lateErrors.push(() => child.emit('error', new Error(`spawn ${file} ENOENT`)));
+    return child;
+  };
+  b.bridge = audioBridge({
+    dir: DIR, native, bands, processMatch, exists: p => b.files.includes(p), log: (...a) => b.logs.push(a.join(' ')), stopping: () => b.stopping, now: () => b.time,
+    spawn, setTimeout: (fn, ms) => { b.timers.push({ at: b.time + ms, ms, fn }); },
+    started: child => { b.started.push(child); }
+  });
+  b.live = () => b.spawned.filter(c => c.alive);
+  b.exit = (child, code = 1, ms = 60 * SECOND) => { b.time += ms; child.alive = false; child.emit('exit', code); };
+  b.lateError = () => b.lateErrors.shift()();
+  b.tick = () => { b.timers.sort((x, y) => x.at - y.at); const t = b.timers.shift(); b.time = Math.max(b.time, t.at); t.fn(); };
+  return b;
+}
+
+test('audioBridge: starts the exe, hands the process to the helper and logs how it runs', () => {
+  const b = audioBridgeSetup();
+  assert.equal(b.bridge.child(), null);
+  b.bridge.start();
+  const [child] = b.spawned;
+  assert.deepEqual([child.file, child.args, child.options], [INSTALLED, audioExeArgs(48, PLAYERS), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+  assert.strictEqual(b.bridge.child(), child);
+  assert.deepEqual(b.started, [child]);
+  // The line CI looks for in the installed helper's log (installer/smoke-test.ps1).
+  assert.deepEqual(b.logs, ['Started audio bridge (pid 2000) via edge-native']);
+  assert.match(b.logs[0], /Started audio bridge \(pid \d+\) via edge-native/);
+  assert.deepEqual(b.timers, []);
+});
+
+test('audioBridge: without the exe, or with native: false, it starts the script exactly as before', () => {
+  for (const options of [{ files: [] }, { native: false }]) {
+    const b = audioBridgeSetup(options);
+    b.bridge.start();
+    const [child] = b.spawned;
+    assert.deepEqual([child.file, child.args, child.options], ['powershell.exe', audioScriptArgs(48, PLAYERS), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+    assert.deepEqual(b.logs, ['Started audio bridge (pid 2000) via powershell']);
+  }
+});
+
+test('audioBridge: a bridge that exits is started again after 3 seconds, and an error from a running one changes nothing', () => {
+  const b = audioBridgeSetup();
+  b.bridge.start();
+  b.spawned[0].emit('error', new Error('kill EPERM'));
+  assert.strictEqual(b.bridge.child(), b.spawned[0]);
+  b.exit(b.spawned[0], 0);
+  assert.equal(b.bridge.child(), null);
+  assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+  b.tick();
+  assert.strictEqual(b.bridge.child(), b.spawned[1]);
+  assert.deepEqual(b.started, b.spawned);
+  assert.deepEqual(b.logs, ['Started audio bridge (pid 2000) via edge-native', 'Audio bridge error: kill EPERM', 'Audio bridge exited (code 0), restarting in 3s', 'Started audio bridge (pid 2001) via edge-native']);
+});
+
+test('audioBridge: an exe that fails to launch is replaced by the script right away, whichever way it fails', () => {
+  for (const how of ['throw', 'nopid']) {
+    const b = audioBridgeSetup();
+    b.exe = how;
+    b.bridge.start();
+    if (how === 'nopid') b.lateError();
+    const script = b.spawned.at(-1);
+    assert.deepEqual([script.file, script.args], ['powershell.exe', audioScriptArgs(48, PLAYERS)]);
+    assert.strictEqual(b.bridge.child(), script);
+    assert.deepEqual(b.started, [script]);
+    assert.equal(b.logs.length, 2, how);
+    assert.match(b.logs[0], /^Audio bridge failed to launch via edge-native, using powershell instead: spawn /);
+    assert.match(b.logs[1], /^Started audio bridge \(pid \d+\) via powershell$/);
+    b.exe = 'ok';
+    b.exit(script);
+    b.tick();
+    assert.equal(b.spawned.at(-1).file, 'powershell.exe');
+  }
+});
+
+test('audioBridge: an exe that stops three times within 10 seconds is replaced by the script', () => {
+  const b = audioBridgeSetup();
+  b.bridge.start();
+  for (let i = 0; i < 3; i++) { b.exit(b.bridge.child(), 1, 200); b.tick(); }
+  assert.deepEqual(b.spawned.map(c => c.kind), ['exe', 'exe', 'exe', 'script']);
+  assert.match(b.logs.at(-2), /^Audio bridge: edge-native stopped within 10s of starting, 3 times in a row\. PowerShell \(audio\.ps1\) runs it from here on/);
+  assert.equal(b.logs.at(-1), 'Started audio bridge (pid 2003) via powershell');
+});
+
+// The same check as for the media bridge, in 4,000 random orders.
+test('audioBridge: in any order of events there is one bridge at most, and one running or on its way unless stopping', () => {
+  let seed = 0;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const pick = list => list[Math.floor(random() * list.length) % list.length];
+  let spawned = 0, viaScript = 0, stopped = 0;
+  for (let n = 0; n < 4000; n++) {
+    seed = n + 1;
+    const b = audioBridgeSetup({ files: random() < 0.85 ? [INSTALLED] : [] });
+    b.exe = pick(['ok', 'ok', 'ok', 'throw', 'nopid']);
+    b.script = random() < 0.15 ? pick(['throw', 'nopid']) : 'ok';
+    const check = after => {
+      const where = `run ${n}, after ${after}\n  ${b.logs.slice(-4).join('\n  ')}`;
+      const live = b.live();
+      assert.ok(live.length <= 1, `${live.length} bridges are running at once: ${where}`);
+      if (live.length) assert.strictEqual(b.bridge.child(), live[0], `the running bridge is not the current one: ${where}`);
+      assert.equal(b.spawnedWhileStopping, 0, `something was started while stopping: ${where}`);
+      if (!b.stopping) assert.ok(live.length + b.timers.length + b.lateErrors.length === 1, `${live.length} running, ${b.timers.length} restarts waiting, ${b.lateErrors.length} launches not reported yet: ${where}`);
+      else assert.ok(live.length + b.timers.length + b.lateErrors.length <= 1, `more than one thing left while stopping: ${where}`);
+    };
+    b.bridge.start();
+    check('start');
+    for (let step = 0; step < 60; step++) {
+      const r = random();
+      if (b.lateErrors.length && r < 0.6) { b.lateError(); check('a launch error'); continue; }
+      if (r < 0.04 && !b.stopping) { b.stopping = true; stopped++; check('stop'); continue; }
+      if (r < 0.09) { b.files = b.files.length ? [] : [INSTALLED]; continue; }
+      if (r < 0.13) { b.exe = pick(['ok', 'throw', 'nopid']); continue; }
+      if (r < 0.17) { b.script = pick(['ok', 'ok', 'throw', 'nopid']); continue; }
+      const [child] = b.live();
+      if (child && r < 0.6) { b.exit(child, pick([0, 1, null]), random() < 0.5 ? 200 : 20000); check('an exit'); continue; }
+      if (b.timers.length) { b.tick(); check('a timer'); }
+    }
+    spawned += b.spawned.length;
+    viaScript += b.spawned.filter(c => c.kind === 'script').length;
+  }
+  assert.ok(spawned > 20000 && viaScript > 4000 && stopped > 1000, JSON.stringify({ spawned, viaScript, stopped }));
 });

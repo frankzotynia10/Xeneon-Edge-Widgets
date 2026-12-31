@@ -51,6 +51,8 @@ Discord's RPC has no "start stream" command, so the Go Live button has the helpe
 2. The keybind streams whichever window has focus, so it'll stream WoW. Tap it again to stop.
 3. To use a different combo, change `goLiveKeys` in `config.json` (e.g. `["ctrl","alt","shift","f8"]`).
 
+The keys are pressed by `edge-native.exe`, a small native program (source in `../edge-native`) that starts much faster than PowerShell. The installed Edge Dashboard ships it. A git checkout without it uses the PowerShell script `helper/sendkeys.ps1` automatically; to get the exe there too, run `cargo build --release` in `edge-native/` (needs [Rust](https://rustup.rs)). To force the old script, set `"native": false` in `config.json`.
+
 ## 3. Widget
 1. Package the `widget/` folder with the WidgetBuilder CLI from Corsair's WidgetBuilder Kit (`icuewidget --help` lists the validate/package commands). That produces a `.icuewidget` file.
 2. Double-click the `.icuewidget` file to import it, then add **Discord Voice** to the Edge in iCUE.
@@ -60,5 +62,5 @@ Discord's RPC has no "start stream" command, so the Go Live button has the helpe
 - **Widget says "Helper not running":** check `helper.log`. If it shows `Rejected widget connection from origin ...`, set `"allowAnyOrigin": true` in `config.json` and restart the helper. (Ordinary web pages are blocked by default so a random site can't mute you.)
 - **"Discord closed the pipe during handshake":** the clientId is wrong.
 - **Token errors:** delete `token.json` and re-run to re-authorize.
-- **Go Live does nothing:** check that the Discord keybind exists and matches `goLiveKeys`. `helper.log` shows a "Pressing Go Live keybind" line on every tap.
+- **Go Live does nothing:** check that the Discord keybind exists and matches `goLiveKeys`. `helper.log` shows a "Pressing Go Live keybind" line on every tap, then a "Hotkey sent via ..." line that says what pressed the keys and how long it took.
 - **No avatars, only letters:** the cdn.discordapp.com permission was denied in iCUE.

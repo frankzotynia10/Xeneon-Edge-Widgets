@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
-const { findNative, mediaBridgeChooser } = require('../native');
+const { EventEmitter } = require('node:events');
+const { findNative, mediaBridgeChooser, mediaBridge } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -277,4 +278,274 @@ test('a missing option is refused', () => {
   }
   // native handed in but not set in config.json is fine: that is the default, use the exe.
   assert.equal(mediaBridgeChooser({ ...options, native: undefined }).next().via, 'edge-native');
+});
+
+// ---------- mediaBridge: the running itself, on a fake spawn and a fake timer ----------
+
+// `b.exe` and `b.script` say how the next launch of each goes: 'ok', 'throw' (spawn throws) or 'nopid' (spawn hands
+// back a process without a pid and reports the error afterwards, as Node does for a file that isn't there).
+function bridgeSetup({ files = [INSTALLED], native, appMatch = APPLE } = {}) {
+  const b = { files, stopping: false, time: 0, logs: [], exe: 'ok', script: 'ok', spawned: [], started: [], timers: [], lateErrors: [], spawnedWhileStopping: 0 };
+  const spawn = (file, args, options) => {
+    if (b.stopping) b.spawnedWhileStopping++;
+    const kind = file === 'powershell.exe' ? 'script' : 'exe';
+    if (b[kind] === 'throw') throw new Error(`spawn ${kind === 'exe' ? 'UNKNOWN' : 'powershell.exe ENOENT'}`);
+    const child = new EventEmitter();
+    Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? 1000 + b.spawned.length : undefined });
+    b.spawned.push(child);
+    if (!child.alive) b.lateErrors.push(() => child.emit('error', new Error(`spawn ${file} ENOENT`)));
+    return child;
+  };
+  b.bridge = mediaBridge({
+    dir: DIR, native, appMatch, exists: p => b.files.includes(p), log: (...a) => b.logs.push(a.join(' ')), stopping: () => b.stopping, now: () => b.time,
+    spawn, setTimeout: (fn, ms) => { b.timers.push({ at: b.time + ms, ms, fn }); },
+    started: child => { b.started.push(child); if (b.startedThrows) throw new Error('could not read its output'); }
+  });
+  b.live = () => b.spawned.filter(c => c.alive);
+  // The bridge stops after running for `ms`.
+  b.exit = (child, code = 1, ms = 60 * SECOND) => { b.time += ms; child.alive = false; child.emit('exit', code); };
+  b.lateError = () => b.lateErrors.shift()();
+  // Lets the earliest timer run out.
+  b.tick = () => { b.timers.sort((x, y) => x.at - y.at); const t = b.timers.shift(); b.time = Math.max(b.time, t.at); t.fn(); };
+  return b;
+}
+
+test('mediaBridge: starts the exe, hands the process to the helper and logs how it runs', () => {
+  const b = bridgeSetup();
+  assert.equal(b.bridge.child(), null);
+  b.bridge.start();
+  assert.equal(b.spawned.length, 1);
+  const [child] = b.spawned;
+  assert.deepEqual([child.file, child.args, child.options], [INSTALLED, exeArgs(APPLE), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+  assert.strictEqual(b.bridge.child(), child);
+  assert.deepEqual(b.started, [child]);
+  assert.deepEqual(b.logs, ['Started media bridge (pid 1000) via edge-native']);
+  assert.deepEqual(b.timers, []);
+});
+
+test('mediaBridge: without the exe it starts the script, exactly as before', () => {
+  const b = bridgeSetup({ files: [] });
+  b.bridge.start();
+  const [child] = b.spawned;
+  assert.deepEqual([child.file, child.args, child.options], ['powershell.exe', scriptArgs(APPLE), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+  assert.deepEqual(b.logs, ['Started media bridge (pid 1000) via powershell']);
+});
+
+test('mediaBridge: a bridge that exits is started again after 3 seconds, and not before', () => {
+  const b = bridgeSetup();
+  b.bridge.start();
+  b.exit(b.spawned[0], 1);
+  assert.equal(b.bridge.child(), null);
+  assert.equal(b.spawned.length, 1);
+  assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+  b.tick();
+  assert.equal(b.spawned.length, 2);
+  assert.strictEqual(b.bridge.child(), b.spawned[1]);
+  assert.deepEqual(b.started, b.spawned);
+  assert.deepEqual(b.logs, ['Started media bridge (pid 1000) via edge-native', 'Media bridge exited (code 1), restarting in 3s', 'Started media bridge (pid 1001) via edge-native']);
+  assert.deepEqual(b.timers, []);
+});
+
+test('mediaBridge: an exe that fails to launch is replaced by the script right away, whichever way it fails', () => {
+  for (const how of ['throw', 'nopid']) {
+    const b = bridgeSetup();
+    b.exe = how;
+    b.bridge.start();
+    if (how === 'nopid') {
+      // Node reports it a moment later. Until then nothing else is started.
+      assert.equal(b.spawned.length, 1);
+      assert.deepEqual(b.logs, []);
+      b.lateError();
+    }
+    const script = b.spawned.at(-1);
+    assert.equal(script.file, 'powershell.exe');
+    assert.strictEqual(b.bridge.child(), script);
+    // Only a process that started is handed to the helper.
+    assert.deepEqual(b.started, [script]);
+    assert.equal(b.logs.length, 2, how);
+    assert.match(b.logs[0], /^Media bridge failed to launch via edge-native, using powershell instead: spawn /);
+    assert.match(b.logs[1], /^Started media bridge \(pid \d+\) via powershell$/);
+    assert.deepEqual(b.timers, []);
+    // And the exe is not tried again.
+    b.exe = 'ok';
+    b.exit(script);
+    b.tick();
+    assert.equal(b.spawned.at(-1).file, 'powershell.exe');
+  }
+});
+
+test('mediaBridge: a script that fails to launch is tried again every 30 seconds until it starts', () => {
+  for (const how of ['throw', 'nopid']) for (const files of [[], [INSTALLED]]) {
+    const b = bridgeSetup({ files });
+    b.exe = 'throw';
+    b.script = how;
+    b.bridge.start();
+    const tries = () => b.logs.filter(l => /^Media bridge failed to launch via powershell, trying again in 30s: spawn /.test(l)).length;
+    for (let i = 1; i <= 200; i++) {
+      if (how === 'nopid') b.lateError();
+      assert.equal(b.bridge.child(), null);
+      // One line per try, and one wait: two lines a minute.
+      assert.equal(tries(), i);
+      assert.deepEqual(b.timers.map(t => t.ms), [30000], `${how} try ${i}`);
+      assert.equal(b.time, (i - 1) * 30000);
+      if (i < 200) b.tick();
+    }
+    assert.deepEqual(b.started, []);
+    // Nothing else was logged, but for the exe's own failed launch at the start.
+    assert.equal(b.logs.length, 200 + files.length, b.logs.slice(0, 3).join('\n'));
+    // PowerShell is back.
+    b.script = 'ok';
+    b.tick();
+    assert.strictEqual(b.bridge.child(), b.spawned.at(-1));
+    assert.match(b.logs.at(-1), /^Started media bridge \(pid \d+\) via powershell$/);
+    assert.deepEqual(b.timers, []);
+    assert.equal(b.live().length, 1);
+  }
+});
+
+test('mediaBridge: an error from a bridge that is running is logged and changes nothing', () => {
+  const b = bridgeSetup();
+  b.bridge.start();
+  const [child] = b.spawned;
+  child.emit('error', new Error('kill EPERM'));
+  assert.strictEqual(b.bridge.child(), child);
+  assert.deepEqual(b.timers, []);
+  assert.equal(b.logs.at(-1), 'Media bridge error: kill EPERM');
+  b.exit(child);
+  assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+});
+
+test('mediaBridge: a bridge is restarted even when the helper failed on the process it was handed', () => {
+  const b = bridgeSetup();
+  b.startedThrows = true;
+  assert.throws(() => b.bridge.start(), /could not read its output/);
+  const [child] = b.spawned;
+  assert.strictEqual(b.bridge.child(), child);
+  b.startedThrows = false;
+  b.exit(child);
+  assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+  b.tick();
+  assert.strictEqual(b.bridge.child(), b.spawned[1]);
+  assert.equal(b.live().length, 1);
+});
+
+test('mediaBridge: a process that reports its end more than once is restarted once', () => {
+  const b = bridgeSetup();
+  b.bridge.start();
+  const [child] = b.spawned;
+  b.exit(child);
+  child.emit('exit', 1);
+  child.emit('error', new Error('late'));
+  assert.equal(b.timers.length, 1);
+  b.tick();
+  assert.equal(b.spawned.length, 2);
+  // The same for one that never started.
+  const n = bridgeSetup();
+  n.exe = 'nopid';
+  n.bridge.start();
+  const [failed] = n.spawned;
+  n.lateError();
+  failed.emit('error', new Error('again'));
+  failed.emit('exit', -4058);
+  assert.equal(n.spawned.length, 2);
+  assert.deepEqual(n.timers, []);
+  assert.strictEqual(n.bridge.child(), n.spawned[1]);
+});
+
+test('mediaBridge: nothing is started while the helper is stopping', () => {
+  // The bridge exits because the helper stops it.
+  const b = bridgeSetup();
+  b.bridge.start();
+  b.stopping = true;
+  b.exit(b.spawned[0], null);
+  assert.deepEqual(b.timers, []);
+  assert.equal(b.bridge.child(), null);
+  assert.deepEqual(b.logs, ['Started media bridge (pid 1000) via edge-native']);
+  b.bridge.start();
+  assert.equal(b.spawned.length, 1);
+  // A restart that was already waiting.
+  const w = bridgeSetup();
+  w.bridge.start();
+  w.exit(w.spawned[0]);
+  w.stopping = true;
+  w.tick();
+  assert.equal(w.spawned.length, 1);
+  assert.deepEqual(w.timers, []);
+  // A launch that fails after the helper began to stop, for the exe and for the script.
+  for (const files of [[INSTALLED], []]) {
+    const f = bridgeSetup({ files });
+    f.exe = f.script = 'nopid';
+    f.bridge.start();
+    f.stopping = true;
+    f.lateError();
+    assert.equal(f.spawned.length, 1);
+    assert.deepEqual(f.timers, []);
+    assert.equal(f.bridge.child(), null);
+    assert.equal(f.spawnedWhileStopping, 0);
+  }
+});
+
+test('mediaBridge: a misspelled or missing option is refused', () => {
+  const options = { dir: DIR, native: undefined, appMatch: APPLE, exists: () => true, log() {}, stopping: () => false, spawn() {}, setTimeout() {}, started() {} };
+  assert.doesNotThrow(() => mediaBridge(options));
+  for (const name of ['spawn', 'setTimeout', 'started']) {
+    const { [name]: value, ...rest } = options;
+    assert.throws(() => mediaBridge(rest), new RegExp(`option "${name}" must be a function`));
+    assert.throws(() => mediaBridge({ ...rest, [name + 'x']: value }), /unknown option|must be a function/);
+  }
+  const { native: _, ...withoutNative } = options;
+  assert.throws(() => mediaBridge(withoutNative), /option "native" is missing/);
+  assert.throws(() => mediaBridge({ ...options, nativ: false }), /unknown option "nativ"/);
+});
+
+// Exits, launch failures of both kinds, timers, an exe that comes and goes and the helper stopping, in 20,000 random
+// orders. The seed is fixed, so a failure can be run again.
+test('mediaBridge: in any order of events there is one bridge at most, and one running or on its way unless stopping', () => {
+  let seed = 0;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const pick = list => list[Math.floor(random() * list.length) % list.length];
+  let spawned = 0, viaScript = 0, relaunchWaits = 0, stopped = 0;
+  for (let n = 0; n < 20000; n++) {
+    seed = n + 1;
+    const b = bridgeSetup({ files: random() < 0.85 ? [INSTALLED] : [] });
+    b.exe = pick(['ok', 'ok', 'ok', 'throw', 'nopid']);
+    b.script = random() < 0.15 ? pick(['throw', 'nopid']) : 'ok';
+    const check = after => {
+      const where = `run ${n}, after ${after}\n  ${b.logs.slice(-4).join('\n  ')}`;
+      const live = b.live();
+      assert.ok(live.length <= 1, `${live.length} bridges are running at once: ${where}`);
+      // No orphan: a bridge that runs is the one commands go to and the one that gets stopped.
+      if (live.length) assert.strictEqual(b.bridge.child(), live[0], `the running bridge is not the current one: ${where}`);
+      const current = b.bridge.child();
+      if (current && current.pid !== undefined) assert.ok(current.alive, `the current bridge is one that ended: ${where}`);
+      assert.equal(b.spawnedWhileStopping, 0, `something was started while stopping: ${where}`);
+      if (!b.stopping) assert.ok(live.length + b.timers.length + b.lateErrors.length === 1, `${live.length} running, ${b.timers.length} restarts waiting, ${b.lateErrors.length} launches not reported yet: ${where}`);
+      else assert.ok(live.length + b.timers.length + b.lateErrors.length <= 1, `more than one thing left while stopping: ${where}`);
+    };
+    b.bridge.start();
+    check('start');
+    for (let step = 0; step < 60; step++) {
+      const r = random();
+      if (b.lateErrors.length && r < 0.6) { b.lateError(); check('a launch error'); continue; }
+      if (r < 0.04 && !b.stopping) { b.stopping = true; stopped++; check('stop'); continue; }
+      if (r < 0.09) { b.files = b.files.length ? [] : [INSTALLED]; continue; }
+      if (r < 0.13) { b.exe = pick(['ok', 'throw', 'nopid']); continue; }
+      if (r < 0.17) { b.script = pick(['ok', 'ok', 'throw', 'nopid']); continue; }
+      const [child] = b.live();
+      if (child && r < 0.6) {
+        if (random() < 0.2) child.emit('error', new Error('kill EPERM'));
+        b.exit(child, pick([0, 1, null]), random() < 0.5 ? 200 : 20000);
+        if (random() < 0.2) child.emit('exit', 1);
+        if (random() < 0.2) child.emit('error', new Error('late'));
+        check('an exit');
+        continue;
+      }
+      if (b.timers.length) { b.tick(); check('a timer'); }
+    }
+    spawned += b.spawned.length;
+    viaScript += b.spawned.filter(c => c.kind === 'script').length;
+    relaunchWaits += b.logs.filter(l => l.includes('trying again in 30s')).length;
+  }
+  // The runs did get to every corner.
+  assert.ok(spawned > 100000 && viaScript > 20000 && relaunchWaits > 2000 && stopped > 5000, JSON.stringify({ spawned, viaScript, relaunchWaits, stopped }));
 });

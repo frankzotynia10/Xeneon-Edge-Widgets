@@ -1,5 +1,5 @@
-// edge-native.exe, the small native program in ../edge-native: where it is, and whether it or the PowerShell
-// script runs Apple Music's media bridge. Shared by the helpers that use the exe.
+// edge-native.exe, the small native program in ../edge-native: where it is, whether it or the PowerShell script
+// runs Apple Music's media bridge, and keeping that bridge running. Shared by the helpers that use the exe.
 'use strict';
 const path = require('path');
 
@@ -100,4 +100,50 @@ function mediaBridgeChooser(options) {
   return { next, launchFailed, exited };
 }
 
-module.exports = { findNative, mediaBridgeChooser };
+// Keeps the media bridge running: starts what the chooser says, and starts it again when it stops or could not be
+// launched. Takes the chooser's options, and what does the running, handed in so tests can fake that too:
+//   spawn      child_process.spawn
+//   setTimeout the timer a restart waits on
+//   started    called with every child process that started, for the helper to read its output
+// Returns { start, child }: start() is called once by the helper, child() is the bridge's process or null.
+// There is never more than one bridge, and unless the helper is stopping there is always one running or on its way.
+function mediaBridge(options) {
+  const { spawn, setTimeout, started, ...rest } = options;
+  for (const [k, v] of Object.entries({ spawn, setTimeout, started })) if (typeof v !== 'function') throw new TypeError(`mediaBridge: option "${k}" must be a function`);
+  const chooser = mediaBridgeChooser(rest);
+  const { log } = rest;
+  let bridge = null;
+
+  function start(run = chooser.next()) {
+    if (!run) return;   // the helper is stopping
+    let child, over = false;
+    // Without a pid it never started. The exe is then replaced by the script right away, and the script is tried again later.
+    const neverStarted = e => {
+      if (over) return;
+      over = true;
+      if (bridge === child) bridge = null;
+      const instead = chooser.launchFailed(run, e);
+      if (typeof instead === 'number') setTimeout(() => start(), instead);
+      else if (instead) start(instead);
+    };
+    try {
+      child = spawn(run.file, run.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) { return neverStarted(e); }
+    bridge = child;
+    if (child.pid !== undefined) log(`Started media bridge (pid ${child.pid}) via ${run.via}`);
+    child.on('error', e => { if (child.pid === undefined) neverStarted(e); else log('Media bridge error:', e.message); });
+    child.on('exit', code => {
+      if (over) return;
+      over = true;
+      if (bridge === child) bridge = null;
+      const delay = chooser.exited(run, code);
+      if (delay !== null) setTimeout(() => start(), delay);
+    });
+    // Last, so that the restart is in place whatever the helper does with the process.
+    if (child.pid !== undefined) started(child);
+  }
+
+  return { start, child: () => bridge };
+}
+
+module.exports = { findNative, mediaBridgeChooser, mediaBridge };

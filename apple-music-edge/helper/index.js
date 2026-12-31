@@ -12,7 +12,7 @@ const http = require('http');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
-const { mediaBridgeChooser } = require('../../edge-helper/native.js');
+const { mediaBridge } = require('../../edge-helper/native.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -148,13 +148,25 @@ function startServers() {
 }
 
 // ---------- SMTC bridge (edge-native.exe when it's there, else the PowerShell script smtc.ps1) ----------
-let bridge = null;
-const bridgeRuns = mediaBridgeChooser({ dir: DIR, native: config.native, appMatch: APP_MATCH, exists: fs.existsSync, log, stopping: () => stopping });
+// mediaBridge (edge-helper/native.js) picks what runs it, starts it, and starts it again when it stops. This only
+// hands it the real spawn and timer, and reads what a bridge that started says.
+const bridge = mediaBridge({
+  dir: DIR, native: config.native, appMatch: APP_MATCH, exists: fs.existsSync, log, stopping: () => stopping, spawn, setTimeout,
+  started(child) {
+    readline.createInterface({ input: child.stdout }).on('line', line => {
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      if (msg.type === 'state') onBridgeState(msg);
+    });
+    readline.createInterface({ input: child.stderr }).on('line', line => { if (line.trim()) log('bridge:', line.trim()); });
+  }
+});
 
 function sendCommand(cmd) {
-  if (!bridge || !bridge.stdin.writable) return;
+  const child = bridge.child();
+  if (!child || !child.stdin.writable) return;
   log(`Command: ${cmd}`);
-  bridge.stdin.write(cmd + '\n');
+  child.stdin.write(cmd + '\n');
   // Optimistic flip so the button reacts instantly; the next poll corrects it.
   if (cmd === 'toggle' && state.status === 'ready') {
     state.position = currentPosition();
@@ -200,40 +212,6 @@ function onBridgeState(s) {
     canNext: !!s.canNext, canPrev: !!s.canPrev, duration: s.duration || 0, trackKey: s.trackKey
   });
   if (changed) { state.position = s.position || 0; state.positionAt = now; broadcast(); }
-}
-
-// bridgeRuns (edge-helper/native.js) says what to run and what to do when it stops; this only does the running.
-function startBridge(run = bridgeRuns.next()) {
-  if (!run) return;   // the helper is stopping
-  let child, over = false;
-  // Without a pid it never started. The exe is then replaced by the script right away, and the script is tried again later.
-  const neverStarted = e => {
-    if (over) return;
-    over = true;
-    if (bridge === child) bridge = null;
-    const instead = bridgeRuns.launchFailed(run, e);
-    if (typeof instead === 'number') setTimeout(startBridge, instead);
-    else if (instead) startBridge(instead);
-  };
-  try {
-    child = spawn(run.file, run.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  } catch (e) { return neverStarted(e); }
-  bridge = child;
-  if (child.pid !== undefined) log(`Started media bridge (pid ${child.pid}) via ${run.via}`);
-  readline.createInterface({ input: child.stdout }).on('line', line => {
-    let msg;
-    try { msg = JSON.parse(line); } catch { return; }
-    if (msg.type === 'state') onBridgeState(msg);
-  });
-  readline.createInterface({ input: child.stderr }).on('line', line => { if (line.trim()) log('bridge:', line.trim()); });
-  child.on('error', e => { if (child.pid === undefined) neverStarted(e); else log('Media bridge error:', e.message); });
-  child.on('exit', code => {
-    if (over) return;
-    over = true;
-    if (bridge === child) bridge = null;
-    const delay = bridgeRuns.exited(run, code);
-    if (delay !== null) setTimeout(startBridge, delay);
-  });
 }
 
 // ---------- generic PowerShell child with auto-restart ----------
@@ -412,7 +390,7 @@ async function findCover(trackKey, title, artist) {
 let stopping = false;
 function stopBridges() {
   stopping = true;
-  for (const c of [bridge, ui && ui.proc, audio && audio.proc]) if (c) { try { c.stdin.end(); c.kill(); } catch { /* ignore */ } }
+  for (const c of [bridge.child(), ui && ui.proc, audio && audio.proc]) if (c) { try { c.stdin.end(); c.kill(); } catch { /* ignore */ } }
 }
 function shutdown() { stopBridges(); process.exit(0); }
 if (!HOSTED) {
@@ -423,7 +401,7 @@ if (!HOSTED) {
 module.exports = { stop: stopBridges };
 
 startServers();
-startBridge();
+bridge.start();
 ui = startChild('controls', 'uia.ps1', [], onUiLine);
 ui.onExit = () => {
   for (const [, p] of uiPending) { clearTimeout(p.timer); p.reject(new Error('Apple Music controls restarted')); }

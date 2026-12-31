@@ -1,27 +1,40 @@
 // Native helper for the Xeneon Edge widgets.
 //   edge-native --version
-//   edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes, modifiers first)
+//   edge-native sendkeys <vk> <vk> ...       (decimal virtual-key codes, modifiers first)
+//   edge-native smtc [--app-match <names>]   (media bridge; runs until stdin closes)
 // sendkeys presses a key combo via SendInput using hardware scan codes, like discord-edge/helper/sendkeys.ps1.
 // Exit codes: 0 = sent, 1 = SendInput failed, 2 = bad arguments (nothing is pressed).
+// smtc reports the player's state from Windows' media controls and passes commands on to it, like
+// apple-music-edge/helper/smtc.ps1. Exit codes: 0 = stdin closed, 1 = could not start, 2 = bad arguments.
 
 mod sendkeys;
+mod smtc;
+mod text;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)";
+const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)";
 
 #[derive(Debug, PartialEq)]
 enum Command {
     Version,
     SendKeys(Vec<u16>),
+    /// The names of the players to look for.
+    Smtc(Vec<String>),
 }
 
-/// Writes one line and ignores a write that fails. println! and eprintln! panic on a failed write (a closed
-/// pipe is enough), and with panic = "abort" that would end the process on the spot instead of with its exit code.
-fn write_line(mut to: impl Write, line: &str) {
-    let _ = writeln!(to, "{line}");
+/// Writes one line and flushes it. Never panics: println! and eprintln! panic on a failed write (a closed pipe is
+/// enough), and with panic = "abort" that would end the process on the spot instead of with its exit code.
+fn try_write_line(mut to: impl Write, line: &str) -> io::Result<()> {
+    writeln!(to, "{line}")?;
+    to.flush()
+}
+
+/// Writes one line and ignores a write that fails.
+fn write_line(to: impl Write, line: &str) {
+    let _ = try_write_line(to, line);
 }
 
 /// The arguments as Strings. One that is not valid Unicode is a bad argument; std::env::args would panic on it.
@@ -44,6 +57,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
             Some(extra) => Err(format!("unexpected argument \"{extra}\" after --version")),
         },
         Some("sendkeys") => sendkeys::parse_args(args).map(Command::SendKeys),
+        Some("smtc") => smtc::parse_args(args).map(Command::Smtc),
         Some(other) => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -63,6 +77,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(Command::SendKeys(vks)) => vks,
+        Ok(Command::Smtc(names)) => return smtc::run(&names),
         Err(message) => return bad_arguments(&message),
     };
     // Every key is checked before the first one is pressed.
@@ -77,7 +92,8 @@ fn main() -> ExitCode {
     }
 }
 
-// These tests cover argument handling and the output helper only. Nothing here may call SendInput or press a key.
+// These tests cover argument handling and the output helper only. Nothing here may call SendInput, press a key
+// or talk to a media player.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +123,14 @@ mod tests {
     }
 
     #[test]
+    fn try_write_line_reports_a_failed_write() {
+        let mut out = Vec::new();
+        assert!(try_write_line(&mut out, r#"{"type":"state","active":false}"#).is_ok());
+        assert_eq!(out, b"{\"type\":\"state\",\"active\":false}\n");
+        assert!(try_write_line(Broken, r#"{"type":"state","active":false}"#).is_err());
+    }
+
+    #[test]
     fn unicode_arguments_pass_through_in_order() {
         let args = ["sendkeys", "17", "80"].map(OsString::from);
         assert_eq!(
@@ -128,6 +152,11 @@ mod tests {
             ],
             vec![lone_surrogate.clone()],
             vec![OsString::from("--version"), lone_surrogate.clone()],
+            vec![
+                OsString::from("smtc"),
+                "--app-match".into(),
+                lone_surrogate.clone(),
+            ],
         ] {
             let parsed = unicode_args(args).and_then(parse_args);
             assert!(
@@ -177,6 +206,8 @@ mod tests {
         assert!(parse(&["bogus"]).is_err());
         assert!(parse(&["SENDKEYS", "17"]).is_err());
         assert!(parse(&["17"]).is_err());
+        assert!(parse(&["SMTC"]).is_err());
+        assert!(parse(&["--app-match", "edge"]).is_err());
     }
 
     #[test]
@@ -210,5 +241,52 @@ mod tests {
     fn one_bad_key_rejects_the_whole_combo() {
         assert!(parse(&["sendkeys", "17", "18", "abc"]).is_err());
         assert!(parse(&["sendkeys", "17", "0", "80"]).is_err());
+    }
+
+    fn names(list: &[&str]) -> Command {
+        Command::Smtc(list.iter().map(|n| n.to_string()).collect())
+    }
+
+    #[test]
+    fn smtc_looks_for_the_apple_music_players_by_default() {
+        assert_eq!(
+            parse(&["smtc"]),
+            Ok(names(&["AppleMusic", "iTunes", "apple-music-rust"]))
+        );
+    }
+
+    #[test]
+    fn smtc_takes_the_names_to_look_for() {
+        assert_eq!(
+            parse(&["smtc", "--app-match", "edge"]),
+            Ok(names(&["edge"]))
+        );
+        assert_eq!(
+            parse(&["smtc", "--app-match", "AppleMusic|My Player|foo_bar-2"]),
+            Ok(names(&["AppleMusic", "My Player", "foo_bar-2"]))
+        );
+    }
+
+    #[test]
+    fn smtc_refuses_anything_else() {
+        for bad in [
+            &["smtc", "--bogus"][..],
+            &["smtc", "--app-match"],
+            &["smtc", "edge"],
+            &["smtc", "--app-match", "edge", "more"],
+            &["smtc", "--app-match", "a", "--app-match", "b"],
+            &["smtc", "--App-Match", "edge"],
+            &["smtc", "-AppMatch", "edge"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn smtc_refuses_an_empty_name() {
+        // An empty name would be part of every player's ID.
+        for bad in ["", "|", "edge|", "|edge", "a||b"] {
+            assert!(parse(&["smtc", "--app-match", bad]).is_err(), "{bad:?}");
+        }
     }
 }

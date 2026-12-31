@@ -128,6 +128,21 @@ function bridgeChooser(bridge, options) {
   return { next, launchFailed, exited };
 }
 
+// A line written to a process that has just stopped fails (write EPIPE) a moment before Node reports the exit, while
+// stdin still says it is writable. Node throws an error on a stream nobody listens to, and that would end the whole
+// helper. So this listens: the line is lost, as it would be a moment later anyway, and the exit that follows is
+// handled as ever. `lost` is called with the first such error of the process, for one line in the log; any more of
+// them are dropped quietly.
+function dropFailedWrites(child, lost) {
+  if (!child.stdin) return;   // a process that could not be started may come without one
+  let told = false;
+  child.stdin.on('error', e => {
+    if (told) return;
+    told = true;
+    lost(e);
+  });
+}
+
 // Keeps a bridge running: starts what the chooser says, and starts it again when it stops or could not be
 // launched. Takes the chooser's options, and what does the running, handed in so tests can fake that too:
 //   spawn      child_process.spawn
@@ -158,6 +173,8 @@ function runBridge(bridge, options) {
       child = spawn(run.file, run.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { return neverStarted(e); }
     current = child;
+    // Before anything can be written to it.
+    dropFailedWrites(child, e => log(`${bridge.title}: a line written to it was lost:`, e.message));
     if (child.pid !== undefined) log(`Started ${bridge.name} (pid ${child.pid}) via ${run.via}`);
     child.on('error', e => { if (child.pid === undefined) neverStarted(e); else log(`${bridge.title} error:`, e.message); });
     child.on('exit', code => {
@@ -181,4 +198,4 @@ const mediaBridge = options => runBridge(BRIDGES.media, options);
 const audioBridgeChooser = options => bridgeChooser(BRIDGES.audio, options);
 const audioBridge = options => runBridge(BRIDGES.audio, options);
 
-module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge };
+module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, dropFailedWrites };

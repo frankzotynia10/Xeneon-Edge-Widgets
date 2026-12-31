@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('node:events');
-const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge } = require('../native');
+const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, dropFailedWrites } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -282,6 +282,15 @@ test('a missing option is refused', () => {
 
 // ---------- mediaBridge: the running itself, on a fake spawn and a fake timer ----------
 
+// A process's stdin as Node hands it out, as far as a bridge's runner and the helper's send() go: it says it is
+// writable, and takes lines. A write that failed is reported afterwards with an 'error' event, and an 'error' that
+// nobody listens to is thrown. That last part is EventEmitter's own rule, the same one Node's streams follow.
+function fakeStdin() {
+  const stdin = new EventEmitter();
+  return Object.assign(stdin, { writable: true, written: [], write(line) { stdin.written.push(line); return true; } });
+}
+const epipe = () => Object.assign(new Error('write EPIPE'), { code: 'EPIPE', syscall: 'write' });
+
 // `b.exe` and `b.script` say how the next launch of each goes: 'ok', 'throw' (spawn throws) or 'nopid' (spawn hands
 // back a process without a pid and reports the error afterwards, as Node does for a file that isn't there).
 function bridgeSetup({ files = [INSTALLED], native, appMatch = APPLE } = {}) {
@@ -292,6 +301,7 @@ function bridgeSetup({ files = [INSTALLED], native, appMatch = APPLE } = {}) {
     if (b[kind] === 'throw') throw new Error(`spawn ${kind === 'exe' ? 'UNKNOWN' : 'powershell.exe ENOENT'}`);
     const child = new EventEmitter();
     Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? 1000 + b.spawned.length : undefined });
+    if (!b.noStdin) child.stdin = fakeStdin();
     b.spawned.push(child);
     if (!child.alive) b.lateErrors.push(() => child.emit('error', new Error(`spawn ${file} ENOENT`)));
     return child;
@@ -705,6 +715,7 @@ function audioBridgeSetup({ files = [INSTALLED], native, bands = 48, processMatc
     if (b[kind] === 'throw') throw new Error(`spawn ${kind === 'exe' ? 'UNKNOWN' : 'powershell.exe ENOENT'}`);
     const child = new EventEmitter();
     Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? 2000 + b.spawned.length : undefined });
+    if (!b.noStdin) child.stdin = fakeStdin();
     b.spawned.push(child);
     if (!child.alive) b.lateErrors.push(() => child.emit('error', new Error(`spawn ${file} ENOENT`)));
     return child;
@@ -825,4 +836,157 @@ test('audioBridge: in any order of events there is one bridge at most, and one r
     viaScript += b.spawned.filter(c => c.kind === 'script').length;
   }
   assert.ok(spawned > 20000 && viaScript > 4000 && stopped > 1000, JSON.stringify({ spawned, viaScript, stopped }));
+});
+
+// ---------- a line written to a bridge that has just died ----------
+// Between the process dying and Node's 'exit' event, stdin still says it is writable. A line the helper writes then
+// fails, and Node reports that on stdin. With nobody listening there, that ended the whole helper.
+
+test('the fake stdin throws an error nobody listens to, as Node does', () => {
+  const stdin = fakeStdin();
+  assert.throws(() => stdin.emit('error', epipe()), /write EPIPE/);
+});
+
+test('dropFailedWrites: a failed write is not thrown, and only the first of a process is told', () => {
+  const child = { stdin: fakeStdin() }, told = [];
+  dropFailedWrites(child, e => told.push(e.message));
+  assert.deepEqual(told, []);
+  assert.doesNotThrow(() => child.stdin.emit('error', epipe()));
+  assert.doesNotThrow(() => child.stdin.emit('error', epipe()));
+  assert.doesNotThrow(() => child.stdin.emit('error', new Error('write EOF')));
+  assert.deepEqual(told, ['write EPIPE']);
+  // Each process has its own count.
+  const next = { stdin: fakeStdin() };
+  dropFailedWrites(next, e => told.push(e.message));
+  next.stdin.emit('error', new Error('write EOF'));
+  assert.deepEqual(told, ['write EPIPE', 'write EOF']);
+  // Nothing else about stdin changes: it is written to as before.
+  child.stdin.write('toggle\n');
+  assert.deepEqual(child.stdin.written, ['toggle\n']);
+});
+
+test('dropFailedWrites: a process without a stdin is left alone', () => {
+  for (const child of [{}, { stdin: null }, { stdin: undefined }]) assert.doesNotThrow(() => dropFailedWrites(child, () => assert.fail('nothing was written')));
+});
+
+// The same for both bridges: only the name in the log differs.
+for (const [runner, Title, name, setupOf, pid] of [['mediaBridge', 'Media bridge', 'media bridge', bridgeSetup, 1000], ['audioBridge', 'Audio bridge', 'audio bridge', audioBridgeSetup, 2000]]) {
+  const lost = `${Title}: a line written to it was lost: write EPIPE`;
+
+  test(`${runner}: a line written to a bridge that has just died is lost, logged once, and the bridge is started again as before`, () => {
+    for (const files of [[INSTALLED], []]) {   // the exe, and the script
+      const via = files.length ? 'edge-native' : 'powershell';
+      const b = setupOf({ files });
+      b.bridge.start();
+      const [child] = b.spawned;
+      // The process is gone but Node has not said so yet. The helper's send() sees a writable stdin and writes.
+      assert.equal(child.stdin.writable, true);
+      child.stdin.write('vis off\n');
+      child.stdin.write('vis off\n');
+      // Node reports each failed write on stdin. Neither may be thrown.
+      assert.doesNotThrow(() => child.stdin.emit('error', epipe()));
+      assert.doesNotThrow(() => child.stdin.emit('error', epipe()));
+      // One line in the log, and nothing else has happened yet: that is for the exit to do.
+      assert.deepEqual(b.logs, [`Started ${name} (pid ${pid}) via ${via}`, lost]);
+      assert.strictEqual(b.bridge.child(), child);
+      assert.deepEqual(b.timers, []);
+      assert.equal(b.spawned.length, 1);
+      // The exit: restarted after 3 seconds, exactly as without the failed write.
+      b.exit(child, null);
+      assert.equal(b.bridge.child(), null);
+      assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+      b.tick();
+      assert.equal(b.spawned.length, 2);
+      assert.strictEqual(b.bridge.child(), b.spawned[1]);
+      assert.deepEqual(b.started, b.spawned);
+      assert.deepEqual(b.logs, [`Started ${name} (pid ${pid}) via ${via}`, lost, `${Title} exited (code null), restarting in 3s`, `Started ${name} (pid ${pid + 1}) via ${via}`]);
+      assert.deepEqual(b.timers, []);
+      assert.equal(b.live().length, 1);
+      // The new process is listened to as well, and gets its own line.
+      assert.doesNotThrow(() => b.spawned[1].stdin.emit('error', epipe()));
+      assert.equal(b.logs.at(-1), lost);
+      assert.equal(b.logs.length, 5);
+    }
+  });
+
+  test(`${runner}: a failed write that is reported after the exit, or while stopping, is not thrown either and starts nothing`, () => {
+    const b = setupOf();
+    b.bridge.start();
+    const [child] = b.spawned;
+    child.stdin.write('vis off\n');
+    b.exit(child, 1);
+    assert.doesNotThrow(() => child.stdin.emit('error', epipe()));
+    // One restart, from the exit.
+    assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+    b.tick();
+    assert.equal(b.spawned.length, 2);
+    assert.equal(b.live().length, 1);
+    // The helper stops: its last line to the bridge fails. Not thrown, and nothing is started.
+    b.stopping = true;
+    const last = b.spawned[1];
+    assert.doesNotThrow(() => last.stdin.emit('error', epipe()));
+    b.exit(last, null);
+    assert.deepEqual(b.timers, []);
+    assert.equal(b.spawned.length, 2);
+    assert.equal(b.spawnedWhileStopping, 0);
+  });
+
+  test(`${runner}: a process that never started is listened to as well, and one without a stdin is started all the same`, () => {
+    // Node hands back a process without a pid, with a stdin, and reports the failed launch afterwards.
+    const b = setupOf();
+    b.exe = 'nopid';
+    b.bridge.start();
+    const [failed] = b.spawned;
+    assert.doesNotThrow(() => failed.stdin.emit('error', epipe()));
+    b.lateError();
+    // The script took over, as before.
+    assert.equal(b.spawned.at(-1).file, 'powershell.exe');
+    assert.strictEqual(b.bridge.child(), b.spawned.at(-1));
+    assert.equal(b.live().length, 1);
+    // No stdin at all: nothing to listen to, and the bridge runs and is restarted as before.
+    const n = setupOf();
+    n.noStdin = true;
+    n.bridge.start();
+    assert.equal(n.spawned[0].stdin, undefined);
+    assert.deepEqual(n.logs, [`Started ${name} (pid ${pid}) via edge-native`]);
+    n.exit(n.spawned[0]);
+    n.tick();
+    assert.strictEqual(n.bridge.child(), n.spawned[1]);
+  });
+}
+
+test('a failed write changes nothing about what is started, in 2,000 random orders of events', () => {
+  // The same events twice: once as they are, once with failed writes reported on stdin in between. Both must start
+  // the same things in the same order and log the same lines, apart from the lines about lost writes.
+  let seed = 0;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const play = (n, withFailedWrites) => {
+    seed = n + 1;
+    const b = audioBridgeSetup({ files: random() < 0.85 ? [INSTALLED] : [] });
+    let failedWrites = 0;
+    b.bridge.start();
+    for (let step = 0; step < 40; step++) {
+      const r = random(), again = random();
+      if (again < 0.5 && withFailedWrites) for (const child of b.spawned.slice(-2)) { failedWrites++; assert.doesNotThrow(() => child.stdin.emit('error', epipe())); }
+      if (b.lateErrors.length && r < 0.6) { b.lateError(); continue; }
+      if (r < 0.03 && !b.stopping) { b.stopping = true; continue; }
+      if (r < 0.10) { b.exe = ['ok', 'throw', 'nopid'][step % 3]; continue; }
+      const [child] = b.live();
+      if (child && r < 0.6) { b.exit(child, 1, again < 0.5 ? 200 : 20000); continue; }
+      if (b.timers.length) b.tick();
+    }
+    return { spawned: b.spawned.map(c => [c.file, c.args, c.pid]), logs: b.logs.filter(l => !/a line written to it was lost/.test(l)), lost: b.logs.length, timers: b.timers.map(t => t.ms), failedWrites };
+  };
+  let failedWrites = 0, spawned = 0;
+  for (let n = 0; n < 2000; n++) {
+    const plain = play(n, false), withFailed = play(n, true);
+    assert.deepEqual(withFailed.spawned, plain.spawned, `run ${n}`);
+    assert.deepEqual(withFailed.logs, plain.logs, `run ${n}`);
+    assert.deepEqual(withFailed.timers, plain.timers, `run ${n}`);
+    // At most one line about lost writes for each process.
+    assert.ok(withFailed.lost - withFailed.logs.length <= withFailed.spawned.length, `run ${n}`);
+    failedWrites += withFailed.failedWrites;
+    spawned += plain.spawned.length;
+  }
+  assert.ok(failedWrites > 20000 && spawned > 5000, JSON.stringify({ failedWrites, spawned }));
 });

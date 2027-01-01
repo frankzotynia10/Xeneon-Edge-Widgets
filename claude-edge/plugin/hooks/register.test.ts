@@ -29,18 +29,21 @@ test('tool results pass through, and steps stay with their session', async ($, o
   expect(last.steps.total).toBe(0)
 })
 
-test('on another machine the plugin reports the session itself', async ($, on) => {
+for (const [name, env, stdout, cwd] of [
+  ['another machine', {}, 'box.lan\n', '/home/me/repo'],
+  ['another Windows machine that says so', { OS: 'Windows_NT', CLAUDE_EDGE_REMOTE: '1' }, 'box\r\n', 'C:\\src\\repo'],
+] as [string, Record<string, string>, string, string][]) test(`on ${name} the plugin reports the session itself`, async ($, on) => {
   const clock = mock.clock(on)
   const sent: any[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'far' }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
   on('session.info', () => ({ value: { transcriptPath: '/t.jsonl', state: { status: 'waiting', waitingFor: 'permission prompt' } } }))
-  on('session.cwd', () => ({ value: '/home/me/repo' }))
+  on('session.cwd', () => ({ value: cwd }))
   on('session.turns', () => ({ value: 1 }))
   on('agent.list', () => ({ value: [] }))
-  on('env.get', () => ({ value: undefined }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: 'box.lan\n', stderr: '' } }) as any)
+  on('env.get', (_, e) => ({ value: Object.entries(env).find(([k]) => JSON.stringify(e).includes(`"${k}"`))?.[1] }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout, stderr: '' } }) as any)
   on('fs.stat', () => ({ value: { kind: 'file', size: 20, mtimeMs: 1, isLink: false } }))
   on('fs.read', () => ({ value: '{"customTitle":"Mine"}' }) as any)
   on('prompt.submit', (_, e) => ({ text: e.text }) as any)
@@ -51,6 +54,6 @@ test('on another machine the plugin reports the session itself', async ($, on) =
   await $.prompt.submit({ text: 'Do it', wait: false, origin: { kind: 'bridge' } } as never)
   await clock.advance(500)
   expect(JSON.stringify(sent.at(-1).remote)).toBe(JSON.stringify({
-    host: 'box', cwd: '/home/me/repo', title: 'Mine', task: 'Do it', message: 'Do it', state: 'waiting', waitingFor: 'permission prompt',
+    host: 'box', cwd, title: 'Mine', task: 'Do it', message: 'Do it', state: 'waiting', waitingFor: 'permission prompt',
   }))
 })

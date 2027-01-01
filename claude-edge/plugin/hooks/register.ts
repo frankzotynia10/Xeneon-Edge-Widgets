@@ -1,7 +1,8 @@
 // Claude Code plugin: sends what the settings hooks can't see (usage limits, context, steps, running
 // agents) to the Edge helper on localhost:6795. claude-edge/hook.js still reports the session's state.
-// On another machine (not Windows), reached through an SSH tunnel, there is no hook.js: there the plugin
-// reports the state, title and prompt as well, with the machine's name.
+// On another machine, reached through an SSH tunnel, there is no hook.js: there the plugin reports the
+// state, title and prompt as well, with the machine's name. Linux and Mac always count as another machine;
+// a Windows one has to say so with CLAUDE_EDGE_REMOTE=1, because the PC with the Edge runs Windows too.
 // It only listens: prompts, tool calls and results pass through untouched, and errors are swallowed.
 import type { EngineInterface, Register } from 'claude-code'
 import { doing, nextSteps, titleIn } from './track'
@@ -17,7 +18,7 @@ let stepsOf = ''           // the session the steps belong to: /clear and /resum
 const activity = new Map<string, string>()   // agent id -> what it's doing
 let limitsAt = 0           // when the limits were last read from Claude, so an idle session's old ones never win
 let last = '', lastAt = 0
-let host: string | undefined   // this machine's name; '' on Windows, where hook.js reports the sessions
+let host: string | undefined   // this machine's name; '' on the PC with the Edge, where hook.js reports the sessions
 let task = '', message = ''    // the first prompt, which names a session without a title, and the latest one
 let title = '', titleOf = '', titleAt = -Infinity
 
@@ -33,7 +34,7 @@ async function sameSession($: EngineInterface): Promise<void> {
 
 async function hostName($: EngineInterface): Promise<string> {
   if (host === undefined) {
-    if ((await $.env.get('OS')) === 'Windows_NT') host = ''
+    if ((await $.env.get('OS')) === 'Windows_NT' && (await $.env.get('CLAUDE_EDGE_REMOTE')) !== '1') host = ''
     else host = await $.process.run(['hostname'], { timeoutMs: 3_000 }).then(r => r.stdout.trim().split('.')[0], () => '') || 'remote'
   }
   return host

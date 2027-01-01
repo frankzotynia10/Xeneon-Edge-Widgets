@@ -86,6 +86,11 @@ Check "App launcher bridge on the native helper lists the Start menu ($(try { Ge
 # One that answers and then ends would be started again, and after three runs of under 10 seconds the script takes over.
 Check 'App launcher bridge keeps running on the native helper' (Wait-For { [bool](Get-CimInstance Win32_Process -Filter "Name='edge-native.exe'" | Where-Object { $_.CommandLine -match '\blauncher\b' -and ((Get-Date) - $_.CreationDate).TotalSeconds -ge 10 }) } 30)
 
+# The sleep cover, which the combined helper runs itself (edge-helper/system.js).
+$systemLog = "$app\edge-helper\system.log"
+Check 'Sleep cover started with the native helper' (Wait-For { try { (Test-Path $systemLog) -and [bool](Select-String -Path $systemLog -Pattern 'Started sleep cover \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
+Check 'Sleep cover keeps running on the native helper' (Wait-For { [bool](Get-CimInstance Win32_Process -Filter "Name='edge-native.exe'" | Where-Object { $_.CommandLine -match '\bsleep --config\b' -and ((Get-Date) - $_.CreationDate).TotalSeconds -ge 10 }) } 30)
+
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
 public static class Win {
@@ -102,6 +107,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   public static void Focus(IntPtr h) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); }
+  public static bool Shown(string c) { var h = FindWindow(c, null); return h != IntPtr.Zero && IsWindowVisible(h); }
   // Which comes first, front to back: the dashboard or the taskbar?
   public static string First(string title) { IntPtr bar = FindWindow("Shell_TrayWnd", null), w = FindWindow(null, title); if (bar == IntPtr.Zero || w == IntPtr.Zero) return "missing";
     int i = 0; for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && i++ < 5000; h = GetWindow(h, 2)) { if (h == w) return "dashboard"; if (h == bar) return "taskbar"; } return "missing"; }
@@ -119,6 +125,22 @@ if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process e
 $first += [Win]::First('Edge dashboard')
 [Win]::Focus([Win]::FindWindow('Shell_TrayWnd', $null)); Start-Sleep 2; $first += [Win]::First('Edge dashboard')
 Check "dashboard stays in front of the taskbar, also after Explorer restarts (in front: $first)" (@($first | Where-Object { $_ -ne 'dashboard' }).Count -eq 0)
+
+# The sleep cover on a real screen. This PC has none of the Edge's size, so sleep.json is given the size of the one it
+# has for a moment; the helper passes such an edit on by itself. The window is looked at too, not only what the cover says.
+Add-Type -AssemblyName System.Windows.Forms
+$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$sleepJson = "$app\edge-helper\sleep.json"; $sleepBefore = Get-Content $sleepJson -Raw
+function Get-Reloads { @(Select-String -Path $systemLog -Pattern 'sleep: info reloaded' -ErrorAction SilentlyContinue).Count }
+function Get-Cover { "$((Get-Api http://127.0.0.1:6792/sleep/status).sleeping) $([Win]::Shown('EdgeNativeSleepCover'))" }
+$reloads = Get-Reloads
+$sleepBefore -replace '"screenWidth":\s*\d+', "`"screenWidth`": $($screen.Width)" -replace '"screenHeight":\s*\d+', "`"screenHeight`": $($screen.Height)" | Set-Content $sleepJson
+Check 'Sleep cover hears of an edit of sleep.json' (Wait-For { (Get-Reloads) -gt $reloads } 20)
+$covers = @(Get-Cover)
+$null = Get-Api http://127.0.0.1:6792/sleep; $null = Wait-For { (Get-Cover) -eq 'True True' } 10; $covers += Get-Cover
+$null = Get-Api http://127.0.0.1:6792/wake; $null = Wait-For { (Get-Cover) -eq 'False False' } 10; $covers += Get-Cover
+Check "Sleep cover goes on and off on a $($screen.Width)x$($screen.Height) screen (says so and is there: $($covers -join ', '))" (($covers -join ', ') -eq 'False False, True True, False False')
+$sleepBefore | Set-Content $sleepJson -NoNewline
 
 if ($UpdateDir) {
   $h = @{ 'x-edge-dashboard' = '1' }
@@ -148,4 +170,7 @@ try { if (Test-Path $dashLog) { Select-String -Path $dashLog -Pattern 'deck key 
 # And what ran the App launcher's bridge, and what it said.
 '--- app launcher bridge (launcher-edge helper.log)'
 try { if (Test-Path $launcherLog) { Get-Content $launcherLog -TotalCount 60 } else { 'no helper.log' } } catch { "could not read it: $_" }
+# And what ran the sleep cover, and what it said.
+'--- sleep cover (edge-helper system.log)'
+try { if (Test-Path $systemLog) { Get-Content $systemLog -TotalCount 60 } else { 'no system.log' } } catch { "could not read it: $_" }
 if ($failed) { throw "$failed check(s) failed" }

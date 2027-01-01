@@ -136,6 +136,23 @@ test('what the process reports is handed on a line at a time, in order, and is n
   assert.equal(sent.end, undefined);
 });
 
+test('only "ok", "err" and "err <why>" are answers: a line that merely starts like one is handed on', async () => {
+  const k = setup();
+  k.sender.start();
+  const sent = k.send('B');
+  const notAnswers = ['error: x', 'errand', 'err:no', 'okay', 'ok then', 'OK', 'Err no'];
+  k.spawned[0].says(notAnswers.join('\n') + '\n');
+  await settle();
+  assert.equal(sent.end, undefined);
+  assert.deepEqual(k.lines, notAnswers);
+  // The answer itself still is one, with whatever follows "err " as the reason.
+  const more = [k.send('V 1'), k.send('V 2'), k.send('V 3')];
+  k.spawned[0].says('ok\nerr error: x\nerr \r\nerr  two spaces\n');
+  await settle();
+  assert.deepEqual([sent, ...more].map(s => s.end), ['ok', 'error: x', '', ' two spaces']);
+  assert.deepEqual(k.lines, notAnswers);
+});
+
 test('an answer nobody waits for is dropped', async () => {
   const k = setup();
   k.sender.start();

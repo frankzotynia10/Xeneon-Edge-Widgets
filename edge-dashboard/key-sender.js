@@ -29,7 +29,8 @@ function keySender({ started, line, ...options }) {
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
           const text = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-          if (text === 'ok' || text.startsWith('err')) {
+          // An answer is "ok", "err" or "err <why>", and nothing that merely starts like one ("error: ...").
+          if (text === 'ok' || text === 'err' || text.startsWith('err ')) {
             const cb = pending.shift();
             if (cb) cb(text === 'ok' ? null : new Error(text.slice(4)));
           } else if (text) line(text);

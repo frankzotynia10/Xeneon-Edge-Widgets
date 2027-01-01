@@ -13,6 +13,7 @@ const readline = require('readline');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { mediaBridge, audioBridge, dropFailedWrites } = require('../../edge-helper/native.js');
+const modes = require('../../edge-helper/modes.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -47,7 +48,10 @@ const state = {
   trackKey: '',
   art: null,
   // from the UI Automation bridge (uia.ps1)
-  ui: false, shuffle: false, repeat: 'off', favorite: null,
+  ui: false, favorite: null,
+  // shuffle and repeat: from uia.ps1 for Apple's app, else from the media bridge when the player offers them
+  // there (see applyModes). The widget shows each only while it is available.
+  shuffle: false, repeat: 'off', shuffleAvailable: false, repeatAvailable: false,
   // from the audio bridge (edge-native.exe audio, or audio.ps1)
   volume: 1, muted: false, volumeAvailable: false
 };
@@ -60,6 +64,41 @@ function splitArtist(artist, album) {
 }
 
 function snapshot() { return JSON.stringify({ type: 'state', state }); }
+
+// ---------- shuffle and repeat (the deciding is in edge-helper/modes.js) ----------
+let uiModes = { available: false, shuffle: false, repeat: 'off' }; // what uia.ps1 last said
+let mediaModes = modes.fromBridge(null);                           // what the media bridge last said
+let pendingModes = {};                                             // taps the media bridge has not confirmed yet
+
+function modesView() {
+  pendingModes = modes.settle(pendingModes, mediaModes, Date.now());
+  return modes.view(uiModes, mediaModes, pendingModes);
+}
+
+// Puts shuffle and repeat into `state`. True when something the widget shows changed.
+function applyModes() {
+  const v = modesView();
+  const next = { ui: uiModes.available, shuffle: v.shuffle, repeat: v.repeat, shuffleAvailable: v.shuffleAvailable, repeatAvailable: v.repeatAvailable };
+  const changed = Object.keys(next).some(k => state[k] !== next[k]);
+  Object.assign(state, next);
+  return changed;
+}
+
+// A tap on shuffle or repeat in the widget. The button reacts right away; the player's answer corrects it.
+function changeMode(field) {
+  const act = modes.tap(field, modesView());
+  if (!act) return;
+  if (act.via === 'ui') {
+    uiModes[field] = act.value;
+    applyModes(); broadcast();
+    return uiRequest(act.request).catch(() => {});
+  }
+  if (!sendCommand(act.command)) return;
+  pendingModes = modes.tapped(pendingModes, field, act.value, Date.now());
+  applyModes(); broadcast();
+  // A player that said no sends nothing: then the tap is taken back.
+  setTimeout(() => { if (applyModes()) broadcast(); }, modes.PENDING_MS + 50);
+}
 
 // ---------- websocket server ----------
 const wss = new WebSocketServer({ noServer: true });
@@ -94,11 +133,8 @@ wss.on('connection', (ws, req) => {
     if (cmd) return sendCommand(cmd);
     switch (msg.action) {
       case 'shuffle':
-        state.shuffle = !state.shuffle; broadcast();
-        return uiRequest({ cmd: 'shuffle' }).catch(() => {});
       case 'repeat':
-        state.repeat = { off: 'all', all: 'one', one: 'off' }[state.repeat] || 'off'; broadcast();
-        return uiRequest({ cmd: 'repeat' }).catch(() => {});
+        return changeMode(msg.action);
       case 'favorite':
         if (state.favorite !== null) { state.favorite = !state.favorite; broadcast(); }
         return uiRequest({ cmd: 'favorite' }).catch(() => {});
@@ -162,9 +198,10 @@ const bridge = mediaBridge({
   }
 });
 
+// True when the line was written to the bridge.
 function sendCommand(cmd) {
   const child = bridge.child();
-  if (!child || !child.stdin.writable) return;
+  if (!child || !child.stdin.writable) return false;
   log(`Command: ${cmd}`);
   child.stdin.write(cmd + '\n');
   // Optimistic flip so the button reacts instantly; the next poll corrects it.
@@ -174,6 +211,7 @@ function sendCommand(cmd) {
     state.playing = !state.playing;
     broadcast();
   }
+  return true;
 }
 
 function currentPosition() {
@@ -183,12 +221,14 @@ function currentPosition() {
 
 function onBridgeState(s) {
   const now = Date.now();
+  mediaModes = modes.fromBridge(s);
+  const modesChanged = applyModes();
   if (!s.active) {
     if (state.status !== 'idle') {
       Object.assign(state, { status: 'idle', title: '', artist: '', album: '', playing: false, position: 0, duration: 0, positionAt: now, trackKey: '', art: null });
       log('Apple Music session gone');
       broadcast();
-    }
+    } else if (modesChanged) broadcast();
     return;
   }
   sessionApp = s.app || '';
@@ -212,6 +252,8 @@ function onBridgeState(s) {
     canNext: !!s.canNext, canPrev: !!s.canPrev, duration: s.duration || 0, trackKey: s.trackKey
   });
   if (changed) { state.position = s.position || 0; state.positionAt = now; broadcast(); }
+  // Shuffle or repeat alone: the position the widget is counting from stays as it is.
+  else if (modesChanged) broadcast();
 }
 
 // ---------- generic PowerShell child with auto-restart ----------
@@ -258,8 +300,11 @@ function onUiLine(line) {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
   if (msg.type === 'ext') {
-    const next = { ui: !!msg.available, shuffle: !!msg.shuffle, repeat: msg.repeat || 'off', favorite: msg.favorite === undefined ? null : msg.favorite };
-    if (Object.keys(next).some(k => state[k] !== next[k])) { Object.assign(state, next); broadcast(); }
+    uiModes = { available: !!msg.available, shuffle: !!msg.shuffle, repeat: msg.repeat || 'off' };
+    const favorite = msg.favorite === undefined ? null : msg.favorite;
+    const favoriteChanged = state.favorite !== favorite;
+    state.favorite = favorite;
+    if (applyModes() || favoriteChanged) broadcast();
   } else if (msg.type === 'reply') {
     const p = uiPending.get(msg.id);
     if (!p) return;
@@ -426,7 +471,7 @@ bridge.start();
 ui = startChild('controls', 'uia.ps1', [], onUiLine);
 ui.onExit = () => {
   for (const [, p] of uiPending) { clearTimeout(p.timer); p.reject(new Error('Apple Music controls restarted')); }
-  uiPending.clear(); state.ui = false; broadcast();
+  uiPending.clear(); uiModes = { ...uiModes, available: false }; applyModes(); broadcast();
 };
 audio = startAudio(onAudioLine);
 audio.onStart = () => { visOn = null; setTimeout(updateVis, 3000); };

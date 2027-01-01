@@ -83,6 +83,8 @@ function Get-LauncherAnswer {
 Check 'App launcher bridge started with the native helper' (Wait-For { try { (Test-Path $launcherLog) -and [bool](Select-String -Path $launcherLog -Pattern 'Started app launcher bridge \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 $answered = Wait-For { try { (Get-LauncherAnswer) -gt 0 } catch { $false } } 30
 Check "App launcher bridge on the native helper lists the Start menu ($(try { Get-LauncherAnswer } catch { 0 }) apps)" $answered
+# One that answers and then ends would be started again, and after three runs of under 10 seconds the script takes over.
+Check 'App launcher bridge keeps running on the native helper' (Wait-For { [bool](Get-CimInstance Win32_Process -Filter "Name='edge-native.exe'" | Where-Object { $_.CommandLine -match '\blauncher\b' -and ((Get-Date) - $_.CreationDate).TotalSeconds -ge 10 }) } 30)
 
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;

@@ -10,7 +10,7 @@ const readline = require('readline');
 const { launcherBridge } = require('../../edge-helper/native.js');
 
 const APPS_EVERY_MS = 30 * 60_000;   // newly installed apps are picked up this often
-const ICON_TRIES = 5;                // an icon that was asked for from this many bridges that then stopped is given up on
+const ICON_TRIES = 5;                // an icon that this many bridges stopped at is given up on
 
 const lower = id => String(id).toLowerCase();
 const iconKey = id => crypto.createHash('sha1').update(lower(id)).digest('hex').slice(0, 16);
@@ -47,7 +47,7 @@ function appLauncher({ iconDir, watched, changed, setInterval, clearInterval, ..
   let apps = new Map();          // lower(id) -> { id, name, target }
   let open = new Set();          // lower(id)
   const icons = new Map();       // key -> 'ok' | 'pending' | 'fail'
-  const lost = new Map();        // key -> how many bridges stopped without an answer about it
+  const lost = new Map();        // key -> how many bridges stopped while it was the next one to be answered
   let stopping = false, timer = null;
   let queue = [];                // what is to be sent once there is a bridge
 
@@ -67,11 +67,14 @@ function appLauncher({ iconDir, watched, changed, setInterval, clearInterval, ..
     // It can't answer any more: what it was asked for is asked again, of the next one, as soon as that has the apps.
     child.on('exit', () => {
       const waiting = new Set(queue.filter(o => o.cmd === 'icon').map(o => iconKey(o.id)));
+      // A bridge does one thing after the other, so only the first one without an answer can be what stopped it. That one
+      // is not asked for forever.
+      let first = true;
       for (const [key, state] of icons) {
         if (state !== 'pending' || waiting.has(key)) continue;
-        const times = (lost.get(key) || 0) + 1;
-        lost.set(key, times);
-        // Not forever: it may be the icon that stops them.
+        const times = (lost.get(key) || 0) + (first ? 1 : 0);
+        if (first) lost.set(key, times);
+        first = false;
         if (times < ICON_TRIES) icons.delete(key); else icons.set(key, 'fail');
       }
     });

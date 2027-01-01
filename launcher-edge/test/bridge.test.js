@@ -225,17 +225,20 @@ test('an icon that waits for the next bridge is not asked for twice', async () =
 });
 
 test('an icon that five bridges did not survive is given up on, and the others are not', async () => {
-  const k = setup({ ids: ['Chat'] });
+  // Chat is the one that stops them: what was asked for after it was never begun, and what came before it was answered.
+  const k = setup({ ids: ['Maker.Notes!App', 'Chat', 'Paint'] });
   k.launcher.start();
   for (let i = 0; i < 5; i++) {
     await k.says(k.live(), LIST);
-    assert.deepEqual(iconsAsked(k.live()), ['Chat'], `bridge ${i + 1}`);
+    assert.deepEqual(iconsAsked(k.live()), i ? ['Chat', 'Paint'] : ['Maker.Notes!App', 'Chat', 'Paint'], `bridge ${i + 1}`);
+    if (!i) await k.says(k.live(), { type: 'icon', id: 'Maker.Notes!App', ok: true });
     k.ends(k.live());
     k.tick();
   }
-  k.ids = ['Chat', 'Paint'];
   await k.says(k.live(), LIST);
   assert.deepEqual(iconsAsked(k.live()), ['Paint']);
+  await k.says(k.live(), { type: 'icon', id: 'Paint', ok: true });
+  assert.notEqual(k.launcher.icon('Paint'), '');
   assert.equal(k.launcher.icon('Chat'), '');
 });
 

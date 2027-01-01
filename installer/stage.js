@@ -5,16 +5,16 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { ships } = require('./ships');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(__dirname, 'stage');
-const SKIP = /^(installer|docs|\.github|\.claude|\.claude-plugin|edge-native|wow-streamdeck(?!\/png\/)|claude-edge\/(test|plugin)|discord-edge\/helper\/test|edge-helper\/test|edge-dashboard\/test|launcher-edge\/test)\/|\.icuewidget$|^\.gitignore$/;
 // edge-native ships as the built exe only, not as source.
 const NATIVE = path.join(ROOT, 'edge-native', 'target', 'release', 'edge-native.exe');
 if (!fs.existsSync(NATIVE)) throw new Error(`${NATIVE} is missing. Run \`cargo build --release\` in edge-native/ first.`);
 
 fs.rmSync(OUT, { recursive: true, force: true });
-const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(f => f && !SKIP.test(f));
+const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(f => f && ships(f));
 for (const f of files) {
   fs.mkdirSync(path.dirname(path.join(OUT, f)), { recursive: true });
   fs.copyFileSync(path.join(ROOT, f), path.join(OUT, f));

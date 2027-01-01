@@ -1528,7 +1528,16 @@ mod tests {
         pc.no_menu = true;
         launcher.line(&mut pc, r#"{"cmd":"apps"}"#);
         launcher.look(&mut pc);
-        assert_eq!(said(&mut pc), [failed]);
+        assert_eq!(said(&mut pc), [failed.as_str()]);
+        // And is news again, once, to who watches while nothing is known.
+        pc.no_menu = false;
+        pc.becomes(&["apps"]);
+        launcher.line(&mut pc, r#"{"cmd":"apps"}"#);
+        said(&mut pc);
+        pc.no_menu = true;
+        launcher.look(&mut pc);
+        launcher.look(&mut pc);
+        assert_eq!(said(&mut pc), [failed, running_line(&[])]);
     }
 
     #[test]
@@ -1606,6 +1615,12 @@ mod tests {
         write_whole(out, b"one").unwrap();
         write_whole(out, b"two").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"two");
+        // It gets its name when all of it is there, and not before: with the unfinished one in the way, no icon changes.
+        let blocked = folder.join("Ü b").join("x.png.part");
+        fs::create_dir(&blocked).unwrap();
+        assert!(write_whole(out, b"four").is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"two");
+        fs::remove_dir(&blocked).unwrap();
         // Where a folder is in the way nothing is left behind.
         let taken = folder.join("taken");
         fs::create_dir_all(taken.join("x")).unwrap();

@@ -69,6 +69,21 @@ Check 'Mouse lock started with the native helper, as chosen in the prefs.json th
 # That line is there as soon as it was launched. One that can't work (Windows refuses the hook, say) ends at once.
 Check 'Mouse lock keeps running' (Wait-For { [bool](Get-CimInstance Win32_Process -Filter "Name='edge-native.exe'" | Where-Object { $_.CommandLine -match '\bmouselock\b' -and ((Get-Date) - $_.CreationDate).TotalSeconds -ge 5 }) } 30)
 
+# The App launcher's bridge: on the exe, and one that really read the Start menu (launcher-edge/helper/bridge.js logs how
+# many apps it got). The answer has to come after the start of the exe, with no other start in between.
+$launcherLog = "$app\launcher-edge\helper\helper.log"
+function Get-LauncherAnswer {
+  $via = $false
+  foreach ($line in @(Get-Content $launcherLog -ErrorAction Stop)) {
+    if ($line -match 'Started app launcher bridge \(pid \d+\) via (\S+)') { $via = $Matches[1] -eq 'edge-native' }
+    elseif ($via -and $line -match '\b([1-9]\d*) Start menu apps') { return [int]$Matches[1] }
+  }
+  0
+}
+Check 'App launcher bridge started with the native helper' (Wait-For { try { (Test-Path $launcherLog) -and [bool](Select-String -Path $launcherLog -Pattern 'Started app launcher bridge \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
+$answered = Wait-For { try { (Get-LauncherAnswer) -gt 0 } catch { $false } } 30
+Check "App launcher bridge on the native helper lists the Start menu ($(try { Get-LauncherAnswer } catch { 0 }) apps)" $answered
+
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
 public static class Win {
@@ -128,4 +143,7 @@ try { if (Test-Path $musicLog) { Select-String -Path $musicLog -Pattern 'media b
 # And what ran the Deck's key sender and the mouse lock, and what they said.
 '--- deck key sender and mouse lock (dashboard.log)'
 try { if (Test-Path $dashLog) { Select-String -Path $dashLog -Pattern 'deck key sender|Deck key|mouse lock' | Select-Object -First 60 | ForEach-Object { $_.Line } } else { 'no dashboard.log' } } catch { "could not read it: $_" }
+# And what ran the App launcher's bridge, and what it said.
+'--- app launcher bridge (launcher-edge helper.log)'
+try { if (Test-Path $launcherLog) { Get-Content $launcherLog -TotalCount 60 } else { 'no helper.log' } } catch { "could not read it: $_" }
 if ($failed) { throw "$failed check(s) failed" }

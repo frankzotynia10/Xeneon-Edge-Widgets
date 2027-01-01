@@ -147,6 +147,12 @@ test('stop() closes the connection, and nothing tries again', async () => {
   const k = await start({ rust: said(true) });
   const { dials } = k;
   k.stop();
+  assert.equal(k.pipe.destroyed, true);
   k.t.tick(60_000);
   assert.equal(k.dials, dials);
+
+  const waits = await start();   // the app is not there: the next try is waiting
+  waits.stop();
+  waits.t.tick(60_000);
+  assert.equal(waits.dials, 1);
 });

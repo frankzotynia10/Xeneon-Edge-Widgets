@@ -40,7 +40,7 @@ function helper({ index = INDEX } = {}) {
   };
   const connect = () => {
     k.dials++;
-    const s = Object.assign(new EventEmitter(), { sent: [], write(text) { s.sent.push(JSON.parse(text)); return true; }, destroy() { s.emit('close'); } });
+    const s = Object.assign(new EventEmitter(), { sent: [], write(text) { s.sent.push(JSON.parse(text)); return true; }, destroy() { s.destroyed = true; s.emit('close'); } });
     s.says = async (...messages) => { for (const m of messages) s.emit('data', Buffer.from(JSON.stringify(m) + '\n')); await settle(); };
     if (k.appOpen) k.pipe = s;
     else setImmediate(() => { s.emit('error', new Error('connect ENOENT')); s.emit('close'); });

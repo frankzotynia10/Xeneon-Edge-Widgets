@@ -100,18 +100,18 @@ fn parse_side(name: &str, value: &str) -> Result<i32, String> {
 // ---------- what to do with a mouse move ----------
 
 #[derive(Debug, PartialEq, Clone, Copy, Default)]
-struct Point {
+pub struct Point {
     x: i32,
     y: i32,
 }
 
 /// A screen's area. Its right and bottom are the first pixels that are not on it.
 #[derive(Debug, PartialEq, Clone, Copy)]
-struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
 }
 
 impl Rect {
@@ -119,7 +119,7 @@ impl Rect {
         p.x >= self.left && p.x < self.right && p.y >= self.top && p.y < self.bottom
     }
 
-    fn is_sized(&self, size: Size) -> bool {
+    pub fn is_sized(&self, size: Size) -> bool {
         self.right.wrapping_sub(self.left) == size.width
             && self.bottom.wrapping_sub(self.top) == size.height
     }
@@ -141,8 +141,8 @@ impl Rect {
 }
 
 /// The screens and the mouse cursor, only to be looked at. The real ones are WindowsScreens; the tests have their
-/// own. A screen is the number Windows knows it by (its HMONITOR).
-trait Screens {
+/// own. A screen is the number Windows knows it by (its HMONITOR). The sleep cover (sleep.rs) finds the Edge with it too.
+pub trait Screens {
     /// Every screen, in the order Windows lists them.
     fn all(&self) -> Vec<isize>;
     /// A screen's area. None when Windows can't tell, as for one that was just unplugged.
@@ -286,7 +286,7 @@ fn is_touch(extra: usize) -> bool {
 
 // ---------- Windows ----------
 
-struct WindowsScreens;
+pub struct WindowsScreens;
 
 fn screen_from(p: Point, otherwise: MONITOR_FROM_FLAGS) -> isize {
     // SAFETY: a plain call.

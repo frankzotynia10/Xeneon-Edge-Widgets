@@ -6,6 +6,7 @@
 //   edge-native deck                         (the Deck's key sender; runs until stdin closes)
 //   edge-native mouselock [--width <N>] [--height <N>]   (keeps the mouse off the Edge; runs until stdin closes)
 //   edge-native launcher                     (the App launcher's bridge; runs until stdin closes)
+//   edge-native sleep --config <sleep.json>  (the cover over the Edge; runs until stdin closes)
 // sendkeys presses a key combo via SendInput using hardware scan codes, like discord-edge/helper/sendkeys.ps1.
 // Exit codes: 0 = sent, 1 = SendInput failed, 2 = bad arguments (nothing is pressed).
 // smtc reports the player's state from Windows' media controls and passes commands on to it, like
@@ -20,6 +21,9 @@
 // 1 is also for a mouse hook that Windows refuses.
 // launcher lists the Start menu's apps, saves their icons, tells which of them are open, and brings one to the front or
 // starts it, like launcher-edge/helper/launcher.ps1. Exit codes: as for smtc.
+// sleep covers the Edge with a dimmed wallpaper and a faint clock when it is asked to, on stdin or with a hotkey, like
+// edge-helper/sleep.ps1. It runs without such a screen and without the file too. Exit codes: as for smtc; 0 is also for
+// the line "quit".
 
 mod audio;
 mod battery;
@@ -30,17 +34,20 @@ mod json;
 mod launcher;
 mod log;
 mod mouselock;
+mod picture;
 mod process;
 mod sendkeys;
+mod sleep;
 mod smtc;
 mod spectrum;
 mod text;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)\n       edge-native deck   (the Deck's key sender; takes no arguments)\n       edge-native mouselock [--width <1-65535>] [--height <1-65535>]   (keeps the mouse off the screen of that size; 2560 and 720 by default)\n       edge-native launcher   (the App launcher's bridge; takes no arguments)";
+const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)\n       edge-native deck   (the Deck's key sender; takes no arguments)\n       edge-native mouselock [--width <1-65535>] [--height <1-65535>]   (keeps the mouse off the screen of that size; 2560 and 720 by default)\n       edge-native launcher   (the App launcher's bridge; takes no arguments)\n       edge-native sleep --config <file>   (the cover over the Edge; the file is its sleep.json, which may be missing)";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -54,6 +61,8 @@ enum Command {
     /// The size of the screen to keep the mouse off.
     MouseLock(mouselock::Size),
     Launcher,
+    /// Where sleep.json is.
+    Sleep(PathBuf),
 }
 
 /// Writes one line and flushes it. Never panics: println! and eprintln! panic on a failed write (a closed pipe is
@@ -93,6 +102,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
         Some("deck") => deck::parse_args(args).map(|()| Command::Deck),
         Some("mouselock") => mouselock::parse_args(args).map(Command::MouseLock),
         Some("launcher") => launcher::parse_args(args).map(|()| Command::Launcher),
+        Some("sleep") => sleep::parse_args(args).map(Command::Sleep),
         Some(other) => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -117,6 +127,7 @@ fn main() -> ExitCode {
         Ok(Command::Deck) => return deck::run(),
         Ok(Command::MouseLock(size)) => return mouselock::run(size),
         Ok(Command::Launcher) => return launcher::run(),
+        Ok(Command::Sleep(config)) => return sleep::run(config),
         Err(message) => return bad_arguments(&message),
     };
     // Every key is checked before the first one is pressed.
@@ -132,7 +143,8 @@ fn main() -> ExitCode {
 }
 
 // These tests cover argument handling and the output helper only. Nothing here may call SendInput, press a key,
-// talk to a media player, open a sound device, ask a mouse for its battery, set a mouse hook or open an app.
+// talk to a media player, open a sound device, ask a mouse for its battery, set a mouse hook, open an app
+// or cover a screen.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +218,11 @@ mod tests {
                 "--width".into(),
                 lone_surrogate.clone(),
             ],
+            vec![
+                OsString::from("sleep"),
+                "--config".into(),
+                lone_surrogate.clone(),
+            ],
         ] {
             let parsed = unicode_args(args).and_then(parse_args);
             assert!(
@@ -266,6 +283,9 @@ mod tests {
         assert!(parse(&["--width", "2560"]).is_err());
         assert!(parse(&["Launcher"]).is_err());
         assert!(parse(&["launch"]).is_err());
+        assert!(parse(&["Sleep"]).is_err());
+        assert!(parse(&["wake"]).is_err());
+        assert!(parse(&["--config", "sleep.json"]).is_err());
     }
 
     #[test]
@@ -291,6 +311,40 @@ mod tests {
             &["launcher", "--help"],
             &["launcher", "apps"],
             &["launcher", "launcher"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn sleep_takes_the_path_of_its_settings() {
+        for path in [
+            "sleep.json",
+            r"C:\Program Files\Edge\sleep.json",
+            "--config",
+            " ",
+        ] {
+            assert_eq!(
+                parse(&["sleep", "--config", path]),
+                Ok(Command::Sleep(path.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn sleep_refuses_anything_else() {
+        for bad in [
+            &["sleep"][..],
+            &["sleep", "--config"],
+            &["sleep", "--config", ""],
+            &["sleep", "sleep.json"],
+            &["sleep", "-ConfigPath", "sleep.json"],
+            &["sleep", "--Config", "sleep.json"],
+            &["sleep", "--config", "sleep.json", "more"],
+            &["sleep", "--config", "a.json", "--config", "b.json"],
+            &["sleep", "--config=sleep.json"],
+            &["sleep", "--help"],
+            &["sleep", ""],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }

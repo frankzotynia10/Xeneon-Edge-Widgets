@@ -222,9 +222,22 @@ test('what a key sender wrote before it stopped, and Node hands over after the n
   second.says('err no\n');
   await settle();
   assert.deepEqual(next.map(s => s.end), ['ok', 'no']);
-  // What the first one reported besides is still handed on.
+});
+
+test('what a key sender that stopped still had to report is dropped: the next one reports everything anew', () => {
+  const k = setup();
+  k.sender.start();
+  const [first] = k.spawned;
   first.says('vol 40 0\n');
-  assert.deepEqual(k.lines, ['vol 40 0']);
+  k.exit(first, 1);
+  // Before the next one is there, and after it has reported: a late line must not put the old volume back.
+  first.says('vol 41 0\n');
+  k.tick();
+  const second = k.spawned[1];
+  second.says('fg explorer 0 Progman\nvol 50 0\n');
+  first.says('vol 42 0\nfg old 0 Old\nbats razer:007A|80|0|Razer Naga\n');
+  second.says('bats\n');
+  assert.deepEqual(k.lines, ['vol 40 0', 'fg explorer 0 Progman', 'vol 50 0', 'bats']);
 });
 
 test('a command that comes while the key sender is down starts it at once, and the 2 seconds that were overtaken start nothing', async () => {

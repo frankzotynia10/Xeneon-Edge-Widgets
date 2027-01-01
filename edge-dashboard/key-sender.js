@@ -7,7 +7,7 @@ const { deckBridge } = require('../edge-helper/native.js');
 
 // Takes deckBridge's options but `stopping` (the dashboard never stops its key sender) and `started`, and:
 //   started()   a new process runs. It knows nothing of the one before it: which apps to watch, say.
-//   line(text)  a line it printed that is not the answer to a command: fg, vol, avol, bats.
+//   line(text)  a line the running process printed that is not the answer to a command: fg, vol, avol, bats.
 // Returns { start, command }.
 function keySender({ started, line, ...options }) {
   for (const [k, v] of Object.entries({ started, line })) if (typeof v !== 'function') throw new TypeError(`keySender: option "${k}" must be a function`);
@@ -23,7 +23,7 @@ function keySender({ started, line, ...options }) {
     started: child => {
       const pending = [];
       unanswered.set(child, pending);
-      let buf = '';
+      let buf = '', stopped = false;
       child.stdout.on('data', d => {
         buf += d.toString('utf8');
         let i;
@@ -33,12 +33,12 @@ function keySender({ started, line, ...options }) {
           if (text === 'ok' || text === 'err' || text.startsWith('err ')) {
             const cb = pending.shift();
             if (cb) cb(text === 'ok' ? null : new Error(text.slice(4)));
-          } else if (text) line(text);
+          } else if (text && !stopped) line(text);   // from one that stopped it is old news: the next one tells all of it anew
         }
       });
       child.stderr.on('data', d => log('Deck keys: ' + d.toString().trim()));
       // Whatever it had not answered, it never will.
-      child.on('exit', () => { for (const cb of pending.splice(0)) cb(new Error('key sender stopped')); });
+      child.on('exit', () => { stopped = true; for (const cb of pending.splice(0)) cb(new Error('key sender stopped')); });
       started();
     }
   });

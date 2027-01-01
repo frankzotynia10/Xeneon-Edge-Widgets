@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('node:events');
-const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, dropFailedWrites } = require('../native');
+const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge, dropFailedWrites } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -989,4 +989,356 @@ test('a failed write changes nothing about what is started, in 2,000 random orde
     spawned += plain.spawned.length;
   }
   assert.ok(failedWrites > 20000 && spawned > 5000, JSON.stringify({ failedWrites, spawned }));
+});
+
+// ---------- the Deck's key sender ----------
+// The same chooser and the same runner, for the dashboard: its folder is one below the root, the script is started
+// as the dashboard always started it, and a key sender that stopped is back after 2 seconds with the dashboard's own line.
+
+const DASH = path.join(ROOT, 'edge-dashboard');
+const deckScriptArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(DASH, 'deck-keys.ps1')];
+
+function deckSetup({ files = [INSTALLED], native, ...more } = {}) {
+  const t = { files, stopping: false, time: 0, logs: [] };
+  t.chooser = deckBridgeChooser({ dir: DASH, native, exists: p => t.files.includes(p), log: (...a) => t.logs.push(a.join(' ')), stopping: () => t.stopping, now: () => t.time, ...more });
+  t.run = (ms, code = 1) => {
+    const run = t.chooser.next();
+    t.time += ms;
+    const wait = t.chooser.exited(run, code);
+    if (wait !== null) t.time += wait;
+    return { via: run.via, wait };
+  };
+  t.runs = (ms, times) => Array.from({ length: times }, () => t.run(ms).via);
+  return t;
+}
+
+test('findNative: from the dashboard\'s folder, one below the root, it finds the same exe as the helpers do', () => {
+  assert.equal(findNative(DASH, p => [BUILT, INSTALLED].includes(p), ['..']), INSTALLED);
+  assert.equal(findNative(DASH, p => p === BUILT, ['..']), BUILT);
+  assert.equal(findNative(DASH, () => false, ['..']), null);
+  // Without being told, it looks two folders up, as for a helper: that is not where the dashboard's exe is.
+  assert.equal(findNative(DASH, p => [BUILT, INSTALLED].includes(p)), null);
+});
+
+test('deck: with the exe there, installed or built, it runs edge-native deck', () => {
+  assert.deepEqual(plan(deckSetup().chooser.next()), ['edge-native', INSTALLED, ['deck']]);
+  assert.deepEqual(plan(deckSetup({ files: [BUILT] }).chooser.next()), ['edge-native', BUILT, ['deck']]);
+  for (const native of [true, undefined]) assert.equal(deckSetup({ native }).chooser.next().via, 'edge-native');
+  // An exe where a helper's would be, were the dashboard's folder a helper's, is not the one.
+  assert.equal(deckSetup({ files: [path.join(ROOT, '..', 'edge-native', 'edge-native.exe')] }).chooser.next().via, 'powershell');
+});
+
+test('deck rule 1: native: false always uses the script, started exactly as the dashboard started it before', () => {
+  const t = deckSetup({ native: false });
+  assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', deckScriptArgs]);
+  assert.deepEqual(t.runs(60 * SECOND, 5), Array(5).fill('powershell'));
+  assert.ok(t.logs.every(l => l === 'Deck key sender stopped (1), restarting'), t.logs.join('\n'));
+});
+
+test('deck rule 3: without the exe the script runs, and an exe that appears later is picked up', () => {
+  const t = deckSetup({ files: [] });
+  assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', deckScriptArgs]);
+  assert.deepEqual(t.logs, []);
+  t.files = [BUILT];
+  assert.deepEqual(plan(t.chooser.next()), ['edge-native', BUILT, ['deck']]);
+});
+
+test('deck rule 4: an exe that fails to launch hands over to the script right away, for good', () => {
+  const t = deckSetup();
+  const instead = t.chooser.launchFailed(t.chooser.next(), new Error('spawn UNKNOWN'));
+  assert.deepEqual(plan(instead), ['powershell', 'powershell.exe', deckScriptArgs]);
+  assert.deepEqual(t.logs, ['Deck key sender failed to launch via edge-native, using powershell instead: spawn UNKNOWN']);
+  assert.deepEqual(t.runs(60 * SECOND, 5), Array(5).fill('powershell'));
+});
+
+test('deck rule 4: a script that fails to launch is logged and tried again after 30 seconds', () => {
+  const t = deckSetup({ files: [] });
+  assert.equal(t.chooser.launchFailed(t.chooser.next(), new Error('spawn powershell.exe ENOENT')), 30000);
+  assert.deepEqual(t.logs, ['Deck key sender failed to launch via powershell, trying again in 30s: spawn powershell.exe ENOENT']);
+});
+
+test('deck rule 5: a key sender that stops is started again after 2 seconds, with the line the dashboard always logged', () => {
+  for (const files of [[INSTALLED], []]) for (const code of [0, 1, null]) {
+    const t = deckSetup({ files });
+    assert.equal(t.chooser.exited(t.chooser.next(), code), 2000);
+    assert.deepEqual(t.logs, [`Deck key sender stopped (${code}), restarting`]);
+  }
+});
+
+test('deck rule 5: three exe runs in a row of less than 10 seconds each hand over to the script, until the dashboard restarts', () => {
+  const t = deckSetup();
+  assert.deepEqual(t.runs(200, 3), ['edge-native', 'edge-native', 'edge-native']);
+  assert.equal(t.logs.at(-1), 'Deck key sender: edge-native stopped within 10s of starting, 3 times in a row. PowerShell (deck-keys.ps1) runs it from here on, until the dashboard restarts');
+  assert.deepEqual(t.runs(60 * SECOND, 5), Array(5).fill('powershell'));
+  assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', deckScriptArgs]);
+  // The wait between two starts does not count as running: 7 s + 2 s + 7 s + 2 s + 7 s is three short runs.
+  const slow = deckSetup();
+  assert.deepEqual(slow.runs(7 * SECOND, 4), ['edge-native', 'edge-native', 'edge-native', 'powershell']);
+});
+
+test('deck rule 5: a run of 10 seconds or more resets the count, and a script run never counts', () => {
+  const t = deckSetup();
+  assert.deepEqual(t.runs(200, 2), ['edge-native', 'edge-native']);
+  assert.equal(t.run(10 * SECOND).via, 'edge-native');
+  assert.deepEqual(t.runs(200, 2), ['edge-native', 'edge-native']);
+  assert.equal(t.chooser.next().via, 'edge-native');
+  const s = deckSetup({ files: [] });
+  assert.deepEqual(s.runs(200, 10), Array(10).fill('powershell'));
+  s.files = [INSTALLED];
+  assert.equal(s.chooser.next().via, 'edge-native');
+});
+
+test('deck: the helpers\' wording and timing are not the dashboard\'s, and the other way round', () => {
+  const m = setup();
+  assert.equal(m.chooser.exited(m.chooser.next(), 1), 3000);
+  assert.deepEqual(m.logs, ['Media bridge exited (code 1), restarting in 3s']);
+  m.runs(200, 2);
+  assert.match(m.logs.at(-1), /runs it from here on, until the helper restarts$/);
+  assert.deepEqual(m.chooser.next().args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
+});
+
+test('deck: a misspelled or missing option is refused, and so is a bridge\'s own', () => {
+  const good = { dir: DASH, native: undefined, exists: () => true, log: () => {}, stopping: () => false };
+  assert.doesNotThrow(() => deckBridgeChooser(good));
+  assert.throws(() => deckBridgeChooser({ ...good, nativ: false }), /deckBridgeChooser: unknown option "nativ"/);
+  assert.throws(() => deckBridgeChooser({ ...good, appMatch: APPLE }), /deckBridgeChooser: unknown option "appMatch"/);
+  const { native: _, ...withoutNative } = good;
+  assert.throws(() => deckBridgeChooser(withoutNative), /deckBridgeChooser: option "native" is missing/);
+  for (const name of ['exists', 'log', 'stopping']) assert.throws(() => deckBridgeChooser({ ...good, [name]: undefined }), new RegExp(`deckBridgeChooser: option "${name}" must be a function`));
+  const running = { ...good, spawn: () => {}, setTimeout: () => {}, started: () => {} };
+  assert.doesNotThrow(() => deckBridge(running));
+  for (const name of ['spawn', 'setTimeout', 'started']) {
+    const { [name]: gone, ...rest } = running;
+    assert.throws(() => deckBridge(rest), new RegExp(`deckBridge: option "${name}" must be a function`));
+  }
+});
+
+// As bridgeSetup above, for the Deck's key sender.
+function deckBridgeSetup({ files = [INSTALLED], native } = {}) {
+  const b = { files, stopping: false, time: 0, logs: [], exe: 'ok', script: 'ok', spawned: [], started: [], timers: [], lateErrors: [], spawnedWhileStopping: 0 };
+  const spawn = (file, args, options) => {
+    if (b.stopping) b.spawnedWhileStopping++;
+    const kind = file === 'powershell.exe' ? 'script' : 'exe';
+    if (b[kind] === 'throw') throw new Error(`spawn ${kind === 'exe' ? 'UNKNOWN' : 'powershell.exe ENOENT'}`);
+    const child = new EventEmitter();
+    Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? 3000 + b.spawned.length : undefined, stdin: fakeStdin() });
+    b.spawned.push(child);
+    if (!child.alive) b.lateErrors.push(() => child.emit('error', new Error(`spawn ${file} ENOENT`)));
+    return child;
+  };
+  b.bridge = deckBridge({
+    dir: DASH, native, exists: p => b.files.includes(p), log: (...a) => b.logs.push(a.join(' ')), stopping: () => b.stopping, now: () => b.time,
+    spawn, setTimeout: (fn, ms) => { b.timers.push({ at: b.time + ms, ms, fn }); },
+    started: child => { b.started.push(child); }
+  });
+  b.live = () => b.spawned.filter(c => c.alive);
+  b.exit = (child, code = 1, ms = 60 * SECOND) => { b.time += ms; child.alive = false; child.emit('exit', code); };
+  b.lateError = () => b.lateErrors.shift()();
+  b.tick = () => { b.timers.sort((x, y) => x.at - y.at); const t = b.timers.shift(); b.time = Math.max(b.time, t.at); t.fn(); };
+  return b;
+}
+
+test('deckBridge: starts the exe, hands the process to the dashboard and logs how it runs', () => {
+  const b = deckBridgeSetup();
+  b.bridge.start();
+  const [child] = b.spawned;
+  assert.deepEqual([child.file, child.args, child.options], [INSTALLED, ['deck'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+  assert.strictEqual(b.bridge.child(), child);
+  assert.deepEqual(b.started, [child]);
+  // The line CI looks for in the installed dashboard's log (installer/smoke-test.ps1).
+  assert.deepEqual(b.logs, ['Started deck key sender (pid 3000) via edge-native']);
+  assert.match(b.logs[0], /Started deck key sender \(pid \d+\) via edge-native/);
+  assert.deepEqual(b.timers, []);
+});
+
+test('deckBridge: without the exe, or with native: false, it starts the script exactly as before', () => {
+  for (const options of [{ files: [] }, { native: false }]) {
+    const b = deckBridgeSetup(options);
+    b.bridge.start();
+    const [child] = b.spawned;
+    assert.deepEqual([child.file, child.args, child.options], ['powershell.exe', deckScriptArgs, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+    assert.deepEqual(b.logs, ['Started deck key sender (pid 3000) via powershell']);
+  }
+});
+
+test('deckBridge: a key sender that exits is started again after 2 seconds, and not before', () => {
+  const b = deckBridgeSetup();
+  b.bridge.start();
+  b.exit(b.spawned[0], 1);
+  assert.equal(b.bridge.child(), null);
+  assert.equal(b.spawned.length, 1);
+  assert.deepEqual(b.timers.map(t => t.ms), [2000]);
+  b.tick();
+  assert.strictEqual(b.bridge.child(), b.spawned[1]);
+  assert.deepEqual(b.started, b.spawned);
+  assert.deepEqual(b.logs, ['Started deck key sender (pid 3000) via edge-native', 'Deck key sender stopped (1), restarting', 'Started deck key sender (pid 3001) via edge-native']);
+  assert.deepEqual(b.timers, []);
+});
+
+test('deckBridge: an exe that fails to launch is replaced by the script right away, whichever way it fails', () => {
+  for (const how of ['throw', 'nopid']) {
+    const b = deckBridgeSetup();
+    b.exe = how;
+    b.bridge.start();
+    if (how === 'nopid') b.lateError();
+    const script = b.spawned.at(-1);
+    assert.deepEqual([script.file, script.args], ['powershell.exe', deckScriptArgs]);
+    assert.strictEqual(b.bridge.child(), script);
+    assert.deepEqual(b.started, [script]);
+    assert.equal(b.logs.length, 2, how);
+    assert.match(b.logs[0], /^Deck key sender failed to launch via edge-native, using powershell instead: spawn /);
+    assert.match(b.logs[1], /^Started deck key sender \(pid \d+\) via powershell$/);
+    b.exe = 'ok';
+    b.exit(script);
+    b.tick();
+    assert.equal(b.spawned.at(-1).file, 'powershell.exe');
+  }
+});
+
+test('deckBridge: an exe that stops three times within 10 seconds is replaced by the script', () => {
+  const b = deckBridgeSetup();
+  b.bridge.start();
+  for (let i = 0; i < 3; i++) { b.exit(b.bridge.child(), 1, 200); b.tick(); }
+  assert.deepEqual(b.spawned.map(c => c.kind), ['exe', 'exe', 'exe', 'script']);
+  assert.match(b.logs.at(-2), /^Deck key sender: edge-native stopped within 10s of starting, 3 times in a row\. PowerShell \(deck-keys\.ps1\) runs it from here on, until the dashboard restarts$/);
+  assert.equal(b.logs.at(-1), 'Started deck key sender (pid 3003) via powershell');
+});
+
+test('deckBridge: a line written to a key sender that has just died is lost, logged once, and it is started again as before', () => {
+  const b = deckBridgeSetup();
+  b.bridge.start();
+  const [child] = b.spawned;
+  child.stdin.write('K 65\n');
+  assert.doesNotThrow(() => child.stdin.emit('error', epipe()));
+  assert.doesNotThrow(() => child.stdin.emit('error', epipe()));
+  assert.deepEqual(b.logs, ['Started deck key sender (pid 3000) via edge-native', 'Deck key sender: a line written to it was lost: write EPIPE']);
+  b.exit(child, null);
+  b.tick();
+  assert.strictEqual(b.bridge.child(), b.spawned[1]);
+  assert.equal(b.live().length, 1);
+});
+
+// ---------- start() called again ----------
+// The dashboard calls start() before every command, so that a key pressed while the key sender is down brings it
+// back at once, as it always did.
+
+test('start() called again does nothing while the bridge runs', () => {
+  for (const setupOf of [deckBridgeSetup, bridgeSetup, audioBridgeSetup]) {
+    const b = setupOf();
+    b.bridge.start();
+    for (let i = 0; i < 5; i++) b.bridge.start();
+    assert.equal(b.spawned.length, 1);
+    assert.equal(b.started.length, 1);
+    assert.equal(b.logs.length, 1);
+    assert.deepEqual(b.timers, []);
+  }
+});
+
+test('start() called again during the wait before a restart starts the bridge now, and the wait that was overtaken starts nothing', () => {
+  const b = deckBridgeSetup();
+  b.bridge.start();
+  b.exit(b.spawned[0], 1);
+  assert.deepEqual(b.timers.map(t => t.ms), [2000]);
+  b.bridge.start();
+  assert.equal(b.spawned.length, 2);
+  assert.strictEqual(b.bridge.child(), b.spawned[1]);
+  // The 2 seconds run out: one is running, so nothing more is started.
+  b.tick();
+  assert.equal(b.spawned.length, 2);
+  assert.equal(b.live().length, 1);
+  assert.deepEqual(b.timers, []);
+});
+
+test('a wait that was overtaken starts nothing even when the bridge has stopped again by the time it ends', () => {
+  const b = deckBridgeSetup();
+  b.bridge.start();
+  b.exit(b.spawned[0], 1, 60 * SECOND);          // waits until 62 s
+  b.time += 500;
+  b.bridge.start();                               // started at 60.5 s instead
+  b.exit(b.spawned[1], 1, 1000);                  // stops at 61.5 s, waits until 63.5 s
+  assert.deepEqual(b.timers.map(t => t.at), [62000, 63500]);
+  b.tick();                                       // 62 s: the old wait
+  assert.equal(b.spawned.length, 2);
+  assert.equal(b.bridge.child(), null);
+  b.tick();                                       // 63.5 s: the one that counts
+  assert.equal(b.spawned.length, 3);
+  assert.equal(b.live().length, 1);
+});
+
+test('start() called again while a launch has not been reported yet starts nothing more', () => {
+  const b = deckBridgeSetup();
+  b.exe = 'nopid';
+  b.bridge.start();
+  b.bridge.start();
+  assert.equal(b.spawned.length, 1);
+  b.lateError();
+  assert.deepEqual(b.spawned.map(c => c.kind), ['exe', 'script']);
+  b.bridge.start();
+  assert.equal(b.spawned.length, 2);
+});
+
+test('start() called again after a script that could not be launched tries it now, and the 30 seconds that were overtaken start nothing', () => {
+  const b = deckBridgeSetup({ files: [] });
+  b.script = 'throw';
+  b.bridge.start();
+  assert.deepEqual(b.timers.map(t => t.ms), [30000]);
+  b.script = 'ok';
+  b.bridge.start();
+  assert.equal(b.live().length, 1);
+  b.tick();
+  assert.equal(b.live().length, 1);
+  assert.equal(b.spawned.length, 1);   // the one that threw was never a process
+});
+
+test('start() called again does not start a bridge while the helper is stopping', () => {
+  const b = bridgeSetup();
+  b.bridge.start();
+  b.stopping = true;
+  b.exit(b.spawned[0], null);
+  b.bridge.start();
+  b.bridge.start();
+  assert.equal(b.spawned.length, 1);
+  assert.equal(b.spawnedWhileStopping, 0);
+});
+
+test('deckBridge: with start() called at any moment there is one key sender at most, and one running or on its way', () => {
+  let seed = 0;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const pick = list => list[Math.floor(random() * list.length) % list.length];
+  let spawned = 0, viaScript = 0, again = 0, overtaken = 0;
+  for (let n = 0; n < 4000; n++) {
+    seed = n + 1;
+    const b = deckBridgeSetup({ files: random() < 0.85 ? [INSTALLED] : [] });
+    b.exe = pick(['ok', 'ok', 'ok', 'throw', 'nopid']);
+    b.script = random() < 0.15 ? pick(['throw', 'nopid']) : 'ok';
+    const check = after => {
+      const where = `run ${n}, after ${after}\n  ${b.logs.slice(-4).join('\n  ')}`;
+      const live = b.live();
+      assert.ok(live.length + b.lateErrors.length <= 1, `${live.length} key senders are running and ${b.lateErrors.length} launches are not reported yet: ${where}`);
+      if (live.length) assert.strictEqual(b.bridge.child(), live[0], `the running key sender is not the current one: ${where}`);
+      assert.ok(live.length + b.lateErrors.length + b.timers.length >= 1, `nothing is running and nothing is on its way: ${where}`);
+      assert.deepEqual(b.started, b.spawned.filter(c => c.pid !== undefined), `the dashboard was not handed every process that started, once: ${where}`);
+    };
+    b.bridge.start();
+    check('start');
+    for (let step = 0; step < 60; step++) {
+      const r = random();
+      if (r < 0.25) { again++; b.bridge.start(); check('start() again'); continue; }
+      if (b.lateErrors.length && r < 0.6) { b.lateError(); check('a launch error'); continue; }
+      if (r < 0.30) { b.files = b.files.length ? [] : [INSTALLED]; continue; }
+      if (r < 0.34) { b.exe = pick(['ok', 'throw', 'nopid']); continue; }
+      if (r < 0.38) { b.script = pick(['ok', 'ok', 'throw', 'nopid']); continue; }
+      const [child] = b.live();
+      if (child && r < 0.7) { b.exit(child, pick([0, 1, null]), random() < 0.5 ? 200 : 20000); check('an exit'); continue; }
+      if (b.timers.length) {
+        const before = b.spawned.length, busy = b.live().length + b.lateErrors.length;
+        b.tick();
+        if (busy) { overtaken++; assert.equal(b.spawned.length, before, `a wait that was overtaken started something: run ${n}`); }
+        check('a timer');
+      }
+    }
+    spawned += b.spawned.length;
+    viaScript += b.spawned.filter(c => c.kind === 'script').length;
+  }
+  assert.ok(spawned > 20000 && viaScript > 4000 && again > 20000 && overtaken > 1000, JSON.stringify({ spawned, viaScript, again, overtaken }));
 });

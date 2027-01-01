@@ -10,6 +10,7 @@ const { spawn, execFile } = require('child_process');
 const server = require('./server');
 const { mouseLock } = require('./mouse-lock');
 const { nativePref } = require('./native-pref');
+const { stayInFront, EVERY } = require('./stay-in-front');
 
 const DEV = process.argv.includes('--dev');
 const INSTALLED = global.edgeApp || null;   // set by installer/boot.js: { version, isNew, updater }
@@ -63,7 +64,7 @@ function createWindow() {
     // window to 2576x728 and leaves a sliver of desktop showing at the top of the Edge.
     // type 'toolbar' makes it a tool window, which Windows never puts on the taskbar or in Alt+Tab. skipTaskbar alone
     // is only a request: Windows forgets it when Explorer restarts or the displays change, and the icon came back.
-    // The catch: Windows only moves the taskbar out of the way for normal full-screen windows, so keepOnTop() does it.
+    // The catch: Windows only moves the taskbar out of the way for normal full-screen windows, so stay-in-front.js does it.
     : { ...edge.bounds, type: 'toolbar', frame: false, thickFrame: false, resizable: false, movable: false, alwaysOnTop: true, skipTaskbar: true,
         focusable: false, fullscreenable: false, backgroundColor: '#000000', title: 'Edge dashboard' });
   win.setMenuBarVisibility(false);
@@ -73,10 +74,6 @@ function createWindow() {
   win.on('closed', () => { win = null; if (DEV && !quitting) app.quit(); });
   setStatus(DEV ? 'Preview window (dev mode)' : `On the Edge at ${edge.bounds.x},${edge.bounds.y}`);
 }
-
-// Stay in front of the taskbar, which is always-on-top too and puts itself first when it's used or Explorer restarts.
-// moveTop() doesn't take the focus. It would show a hidden window, so skip it while the Edge is unplugged.
-function keepOnTop() { if (win && !win.isDestroyed() && win.isVisible()) win.moveTop(); }
 
 // Re-pin after the Edge is unplugged/replugged or Windows rearranges displays.
 function repin(reason) {
@@ -223,7 +220,7 @@ app.whenReady().then(async () => {
   lock.start();
   registerPageKeys();
 
-  if (!DEV) setInterval(keepOnTop, 500);
+  if (!DEV) setInterval(stayInFront({ window: () => win }), EVERY);
   screen.on('display-added', () => repin('display added'));
   screen.on('display-removed', () => repin('display removed'));
   screen.on('display-metrics-changed', () => repin('display changed'));

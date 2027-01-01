@@ -1,5 +1,5 @@
 'use strict';
-// main.js and the mouse lock: its own text runs here with an Electron, a server and processes that are made up. No
+// main.js, the mouse lock and staying in front: its own text runs here with an Electron, a server and processes that are made up. No
 // window is opened, no process started and no mouse kept off anything. Its files (layout.json, prefs.json,
 // dashboard.log) are in a folder of their own.
 const test = require('node:test');
@@ -24,10 +24,10 @@ async function dashboard({ exe = true, layout = {}, prefs, argv = [] } = {}) {
   const prefsFile = path.join(dir, 'prefs.json');
   if (prefs !== undefined) fs.writeFileSync(prefsFile, prefs);
 
-  const k = { dir, exe: exeFile, spawned: [], timers: [], quits: 0 };
+  const k = { dir, exe: exeFile, spawned: [], timers: [], every: [], quits: 0 };
   const nothing = () => {};
   const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), getAppPath: () => dir, quit: () => { k.quits++; } });
-  class Window extends EventEmitter { constructor() { super(); this.webContents = new EventEmitter(); } }
+  class Window extends EventEmitter { constructor() { super(); this.webContents = new EventEmitter(); k.window = this; } }
   for (const name of ['setMenuBarVisibility', 'setAlwaysOnTop', 'setBounds', 'loadURL']) Window.prototype[name] = nothing;
   class Tray extends EventEmitter { setToolTip() {} setContextMenu(menu) { k.menu = menu; } popUpContextMenu() {} }
   const display = { size: { width: 2560, height: 720 }, scaleFactor: 1, bounds: { x: 0, y: 1440, width: 2560, height: 720 } };
@@ -35,6 +35,7 @@ async function dashboard({ exe = true, layout = {}, prefs, argv = [] } = {}) {
     electron: { app, BrowserWindow: Window, Tray, Menu: { buildFromTemplate: items => items }, globalShortcut: { register: () => true, unregisterAll: nothing },
       screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [display], getPrimaryDisplay: () => display }), shell: {}, nativeImage: { createFromPath: nothing } },
     './server': { start: async () => ({ url: 'http://127.0.0.1:1/' }), events: new EventEmitter(), setUpdateState: nothing, broadcast: nothing, muteLights: { stop: async () => {} } },
+    './stay-in-front': { EVERY: 500, stayInFront: options => () => { k.keptInFront = options.window(); } },
     child_process: {
       execFile: (file, args, options, done) => done(new Error('not here')),
       spawn: (file, args, options) => {
@@ -48,7 +49,7 @@ async function dashboard({ exe = true, layout = {}, prefs, argv = [] } = {}) {
   const load = name => fakes[name] || require(name.startsWith('.') ? path.join(DASH, name) : name);
   const process_ = { argv: ['electron', '.', ...argv], env: {}, execPath: 'electron.exe', on: nothing, exit: nothing, stdout: { write: nothing } };
   const names = { require: load, module: { exports: {} }, __dirname: dir, __filename: path.join(dir, 'main.js'), process: process_,
-    setTimeout: (fn, ms) => { k.timers.push({ fn, ms }); return k.timers.length; }, clearTimeout: nothing, setInterval: nothing };
+    setTimeout: (fn, ms) => { k.timers.push({ fn, ms }); return k.timers.length; }, clearTimeout: nothing, setInterval: (fn, ms) => { k.every.push({ fn, ms }); } };
   new Function(...Object.keys(names), MAIN)(...Object.values(names));
   k.settle = () => new Promise(resolve => setImmediate(resolve));
   await k.settle();
@@ -103,6 +104,16 @@ test('in dev mode, or turned off in layout.json or prefs.json, nothing is starte
   // prefs.json goes before layout.json. The smoke test in CI turns it on that way.
   const k = await dashboard({ layout: { mouseLock: false }, prefs: '{ "mouseLock": true }' });
   assert.equal(k.spawned.length, 1);
+});
+
+test('the dashboard\'s window is kept in front (stay-in-front.js), and the preview of dev mode is not', async () => {
+  const k = await dashboard();
+  assert.deepEqual(k.every.map(e => e.ms), [500]);
+  k.every[0].fn();
+  assert.ok(k.window && k.keptInFront === k.window);
+  k.window.emit('closed'); k.every[0].fn();
+  assert.equal(k.keptInFront, null);
+  assert.deepEqual((await dashboard({ argv: ['--dev'] })).every, []);
 });
 
 test('the tray turns it off and on, keeps the choice, and shows whether it runs', async () => {

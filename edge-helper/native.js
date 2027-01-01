@@ -1,6 +1,6 @@
 // edge-native.exe, the small native program in ../edge-native: where it is, whether it or a PowerShell script runs
-// Apple Music's media bridge, its audio bridge, the Deck's key sender, the mouse lock and the App launcher's bridge, and
-// keeping those running.
+// Apple Music's media bridge, its audio bridge, the Deck's key sender, the mouse lock, the App launcher's bridge and the
+// sleep cover, and keeping those running.
 // Shared by the helpers and the dashboard, which use the exe.
 'use strict';
 const path = require('path');
@@ -89,6 +89,15 @@ const BRIDGES = {
     ...HELPERS, title: 'App launcher bridge', name: 'app launcher bridge', chooser: 'launcherBridgeChooser', runner: 'launcherBridge', script: 'launcher.ps1', own: [],
     scriptArgs: () => [],
     exeArgs: () => ['launcher'],
+    exeCannot: () => null
+  },
+  // The cover over the Edge: edge-native sleep, or sleep.ps1. The combined helper's own (sleep-cover.js), one folder below
+  // the root. config is the path of sleep.json, which both read by themselves. WinForms needs the STA.
+  sleepCover: {
+    ...HELPERS, title: 'Sleep cover', name: 'sleep cover', chooser: 'sleepCoverBridgeChooser', runner: 'sleepCoverBridge', script: 'sleep.ps1', own: ['config'],
+    toRoot: ['..'], shell: ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass'], restartMs: 5000,
+    scriptArgs: o => ['-ConfigPath', o.config],
+    exeArgs: o => ['sleep', '--config', o.config],
     exeCannot: () => null
   }
 };
@@ -273,6 +282,9 @@ const mouseLockBridge = options => runBridge(BRIDGES.mouseLock, options);
 // The App launcher's bridge takes no options of its own (launcher-edge/helper/bridge.js).
 const launcherBridgeChooser = options => bridgeChooser(BRIDGES.launcher, options);
 const launcherBridge = options => runBridge(BRIDGES.launcher, options);
+// The sleep cover takes config: the path of sleep.json. Its dir is the combined helper's folder (sleep-cover.js).
+const sleepCoverBridgeChooser = options => bridgeChooser(BRIDGES.sleepCover, options);
+const sleepCoverBridge = options => runBridge(BRIDGES.sleepCover, options);
 
 module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
-  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, dropFailedWrites };
+  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, sleepCoverBridgeChooser, sleepCoverBridge, dropFailedWrites };

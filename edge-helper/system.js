@@ -1,16 +1,16 @@
 // System module for the combined Edge helper, on http://localhost:6792/
 //   GET /               system memory for the Sensor Box widget
 //   GET /sleep/toggle   dim-wallpaper cover over the Edge on/off (also /sleep, /wake, /sleep/status)
-// The cover itself is drawn by sleep.ps1 (a hidden WinForms window); it also registers the
-// global hotkey (default Ctrl+Alt+Shift+F10) so a Stream Deck "Hotkey" button can toggle it.
+// The cover itself is drawn by edge-native.exe, or by sleep.ps1 without it (sleep-cover.js); it also
+// registers the global hotkey (default Ctrl+Alt+Shift+F10) so a Stream Deck "Hotkey" button can toggle it.
 'use strict';
 
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const readline = require('readline');
 const { spawn } = require('child_process');
+const { sleepCover, nativeIn } = require('./sleep-cover.js');
 
 const PORT = 6792;
 const LOG_PATH = path.join(__dirname, 'system.log');
@@ -49,29 +49,12 @@ if (!fs.existsSync(SLEEP_CONFIG)) {
     screenWidth: 2560, screenHeight: 720
   }, null, 2));
 }
-let sleepProc = null, sleeping = false, sleepStopping = false;
-function startSleep() {
-  const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass',
-    '-File', path.join(__dirname, 'sleep.ps1'), '-ConfigPath', SLEEP_CONFIG], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  sleepProc = proc;
-  readline.createInterface({ input: proc.stdout }).on('line', line => {
-    if (line === 'state sleeping') { sleeping = true; log('Edge cover on'); }
-    else if (line === 'state awake') { if (sleeping) log('Edge cover off'); sleeping = false; }
-    else if (line.trim()) log('sleep:', line.trim());
-  });
-  readline.createInterface({ input: proc.stderr }).on('line', l => { if (l.trim()) log('sleep stderr:', l.trim()); });
-  proc.on('exit', code => {
-    sleepProc = null; sleeping = false;
-    if (sleepStopping) return;
-    log(`sleep cover exited (code ${code}), restarting in 5s`);
-    setTimeout(startSleep, 5000);
-  });
-}
-function sleepCmd(cmd) { if (sleepProc && sleepProc.stdin.writable) { sleepProc.stdin.write(cmd + '\n'); return true; } return false; }
-startSleep();
+// "native": false in sleep.json keeps edge-native.exe out of it. Unlike the other keys it counts from the next start.
+const cover = sleepCover({ dir: __dirname, config: SLEEP_CONFIG, native: nativeIn(SLEEP_CONFIG), exists: fs.existsSync, log, spawn, setTimeout });
+cover.start();
 // pick up edits to sleep.json without restarting
 let reloadTimer = null;
-try { fs.watch(SLEEP_CONFIG, () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(() => sleepCmd('reload'), 300); }); } catch { /* ignore */ }
+try { fs.watch(SLEEP_CONFIG, () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(() => cover.send('reload'), 300); }); } catch { /* ignore */ }
 
 function originAllowed(origin) {
   // iCUE widgets load from file/qrc (origin null or absent); block ordinary web pages.
@@ -92,11 +75,11 @@ for (const host of ['127.0.0.1', '::1']) {
       // background <img>). The Stream Deck script/hotkey don't send that header. The iCUE widget's memory
       // fetch IS cross-site (widget page -> localhost), which is why this check isn't applied to "/".
       if (req.headers['sec-fetch-site'] === 'cross-site') { res.writeHead(403); return res.end(); }
-      const ok = sleepCmd(sleepRoutes[url]);
+      const ok = cover.send(sleepRoutes[url]);
       res.writeHead(ok ? 200 : 503, headers);
       return res.end(JSON.stringify({ ok, command: sleepRoutes[url] }));
     }
-    if (url === '/sleep/status') { res.writeHead(200, headers); return res.end(JSON.stringify({ sleeping, running: !!sleepProc })); }
+    if (url === '/sleep/status') { res.writeHead(200, headers); return res.end(JSON.stringify({ sleeping: cover.sleeping(), running: cover.running() })); }
     res.writeHead(200, headers);
     res.end(JSON.stringify(stats()));
   });
@@ -108,4 +91,4 @@ for (const host of ['127.0.0.1', '::1']) {
   srv.listen(PORT, host, () => log(`Listening on ${host}:${PORT}`));
 }
 
-module.exports = { stop() { sleepStopping = true; sleepCmd('quit'); if (sleepProc) { try { sleepProc.kill(); } catch { /* ignore */ } } } };
+module.exports = { stop: cover.stop };

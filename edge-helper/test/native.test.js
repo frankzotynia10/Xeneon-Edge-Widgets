@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('node:events');
 const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
-  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, dropFailedWrites } = require('../native');
+  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, sleepCoverBridgeChooser, sleepCoverBridge, dropFailedWrites } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -1603,4 +1603,39 @@ test('launcherBridge: a misspelled or missing option is refused, and so is anoth
   const { native: _, ...withoutNative } = good;
   assert.throws(() => launcherBridgeChooser(withoutNative), /launcherBridgeChooser: option "native" is missing/);
   assert.throws(() => launcherBridge({ ...good, spawn: () => {}, setTimeout: () => {} }), /launcherBridge: option "started" must be a function/);
+});
+
+// ---------- the sleep cover ----------
+// The combined helper's own. How it is run, and what the helper makes of its lines, is tested in sleep-cover.test.js.
+
+const COMBINED = path.join(ROOT, 'edge-helper');
+const sleepOptions = { dir: COMBINED, config: 'C:\\some where\\sleep.json', native: undefined, exists: p => p === INSTALLED, log: () => {}, stopping: () => false, now: () => 0 };
+const sleepScriptArgs = ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(COMBINED, 'sleep.ps1'), '-ConfigPath', sleepOptions.config];
+
+test('sleepCoverBridge: the exe, installed or built, or the script, each with the path of sleep.json', () => {
+  for (const file of [INSTALLED, BUILT]) {
+    assert.deepEqual(sleepCoverBridgeChooser({ ...sleepOptions, exists: p => p === file }).next(), { via: 'edge-native', file, args: ['sleep', '--config', sleepOptions.config], startedAt: 0 });
+  }
+  for (const other of [{ native: false }, { exists: () => false }]) {
+    assert.deepEqual(sleepCoverBridgeChooser({ ...sleepOptions, ...other }).next(), { via: 'powershell', file: 'powershell.exe', args: sleepScriptArgs, startedAt: 0 });
+  }
+});
+
+test('sleepCoverBridge: it is started again after 5 seconds, whichever it is', () => {
+  for (const native of [true, false]) {
+    const logs = [], chooser = sleepCoverBridgeChooser({ ...sleepOptions, native, log: l => logs.push(l) });
+    assert.equal(chooser.exited(chooser.next(), 1), 5000);
+    assert.deepEqual(logs, ['Sleep cover exited (code 1), restarting in 5s']);
+  }
+});
+
+test('sleepCoverBridge: a misspelled or missing option is refused, and so is another bridge\'s own', () => {
+  assert.doesNotThrow(() => sleepCoverBridgeChooser(sleepOptions));
+  for (const wrong of ['nativ', 'configPath', 'appMatch', 'bands', 'screen']) assert.throws(() => sleepCoverBridgeChooser({ ...sleepOptions, [wrong]: 1 }), new RegExp(`sleepCoverBridgeChooser: unknown option "${wrong}"`));
+  for (const name of ['native', 'config']) {
+    const { [name]: _, ...rest } = sleepOptions;
+    assert.throws(() => sleepCoverBridgeChooser(rest), new RegExp(`sleepCoverBridgeChooser: option "${name}" is missing`));
+  }
+  assert.throws(() => sleepCoverBridge({ ...sleepOptions, spawn: () => {}, setTimeout: () => {} }), /sleepCoverBridge: option "started" must be a function/);
+  for (const other of [launcherBridgeChooser, mediaBridgeChooser]) assert.throws(() => other({ ...sleepOptions, appMatch: 'a' }), /unknown option "config"/);
 });

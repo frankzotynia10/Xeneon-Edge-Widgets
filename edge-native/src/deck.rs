@@ -818,8 +818,8 @@ fn handle_line<K: Keyboard, M: Mixer>(
 }
 
 /// The lines in what was read from stdin up to a line feed. The script's reader also ends a line at a carriage
-/// return, so a line is cut there too.
-fn lines_of(read: &[u8]) -> Vec<String> {
+/// return, so a line is cut there too. The sleep cover's (sleep.rs) does the same.
+pub fn lines_of(read: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(read);
     let text = text.strip_suffix('\n').unwrap_or(&text);
     let text = text.strip_suffix('\r').unwrap_or(text);

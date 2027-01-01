@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { EventEmitter } = require('node:events');
+const { readJson, parseJsonFile } = require('../json-file');
 
 const DASH = path.resolve(__dirname, '..');
 const EXE = path.join(DASH, '..', 'edge-native', 'edge-native.exe');
@@ -229,4 +230,41 @@ test('a line that is none of these changes nothing, and is not an answer', async
   child.says('err Access is denied.\n');
   await settle();
   assert.equal(ended, 'Access is denied.');
+});
+
+// ---------- prefs.json, as main.js reads it ----------
+
+test('a JSON file is read the same with and without a byte order mark', () => {
+  const dir = folder('edge-json-');
+  const file = path.join(dir, 'prefs.json');
+  const yours = { native: false, mouseLock: false, other: ['kept'] };
+  for (const text of [JSON.stringify(yours), BOM + JSON.stringify(yours), BOM + JSON.stringify(yours, null, 2).replace(/\n/g, '\r\n') + '\r\n']) {
+    fs.writeFileSync(file, text);
+    assert.deepEqual(parseJsonFile(file), yours);
+    // What main.js starts from when it saves one choice: with {} here, that save would drop all the others.
+    assert.deepEqual(readJson(file, {}), yours);
+  }
+  // Only at the very start is it taken off.
+  fs.writeFileSync(file, `{ "a": "${BOM}b" }`);
+  assert.deepEqual(readJson(file, {}), { a: BOM + 'b' });
+});
+
+test('a JSON file that is not there, or is not JSON, gives the fallback, and says why when asked straight', () => {
+  const dir = folder('edge-json-');
+  const file = path.join(dir, 'prefs.json');
+  assert.deepEqual(readJson(file, { fallback: 1 }), { fallback: 1 });
+  assert.throws(() => parseJsonFile(file), /ENOENT/);
+  for (const text of ['', BOM, '{ "native": fal', BOM + BOM + '{}']) {
+    fs.writeFileSync(file, text);
+    assert.equal(readJson(file, null), null);
+    assert.throws(() => parseJsonFile(file), SyntaxError);
+  }
+});
+
+test('main.js reads prefs.json with that same reader, and has none of its own', () => {
+  // main.js needs Electron to run, so this looks at its text.
+  const main = fs.readFileSync(path.join(DASH, 'main.js'), 'utf8');
+  assert.match(main, /^const \{ readJson \} = require\('\.\/json-file'\);/m);
+  assert.doesNotMatch(main, /JSON\.parse\(/);
+  assert.match(main, /function setPref\(key, value\) \{ const p = readJson\(PREFS, \{\}\);/);
 });

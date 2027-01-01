@@ -9,6 +9,7 @@ const { spawn } = require('child_process');
 const lights = require('./lights');
 const battery = require('./battery');
 const { keySender } = require('./key-sender');
+const { parseJsonFile } = require('./json-file');
 
 const DECK = process.env.DECK_FILE || path.join(__dirname, 'deck.json');
 const EXAMPLE = path.join(__dirname, 'deck.example.json');
@@ -100,7 +101,7 @@ function heard(line) {
 // choices in that file and leaves what it doesn't know alone, so a line added by hand stays.
 function nativePref(file) {
   if (!fs.existsSync(file)) return undefined;
-  try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).native; }
+  try { return parseJsonFile(file).native; }
   catch (e) { log(`Deck key sender: prefs.json can't be read, so "native" in it counts for nothing: ${e.message}`); return undefined; }
 }
 

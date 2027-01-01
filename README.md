@@ -9,7 +9,7 @@ Widgets for the Corsair Xeneon Edge, with or without iCUE, the background helper
 | Widget | What it does | Folder |
 |---|---|---|
 | **Discord voice** | Mute, deafen, Go Live and leave. Shows who's in your voice channel and who's speaking. | `discord-edge/` |
-| **Apple Music** | Now playing with album art, playback controls, an audio visualizer and library browsing. Also works in part with [apple-music-rust](https://github.com/cheditx/apple-music-rust). | `apple-music-edge/` |
+| **Apple Music** | Now playing with album art, playback controls, an audio visualizer and library browsing. Also works in part with [apple-music-rust](https://github.com/cheditx/apple-music-rust): the star and playing playlists need its version 0.3.1 and a setting turned on, and there is no song list or search. | `apple-music-edge/` |
 | **Notifications** | Your recent Windows notifications (Outlook, Teams, Discord and more). | `notifications-edge/` |
 | **Sensor Box** | GPU and CPU temperature and load, VRAM, system memory, and FPS while you're in a game. | `sensor-box-edge/` |
 | **Teams** | Meeting controls (mute, camera, hand, leave), with an optional calendar on the L and XL sizes. | `teams-edge/` |

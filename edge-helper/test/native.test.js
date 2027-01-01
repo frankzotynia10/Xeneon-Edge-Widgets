@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('node:events');
 const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
-  mouseLockBridgeChooser, mouseLockBridge, dropFailedWrites } = require('../native');
+  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, dropFailedWrites } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -871,7 +871,8 @@ test('dropFailedWrites: a process without a stdin is left alone', () => {
 });
 
 // The same for both bridges: only the name in the log differs.
-for (const [runner, Title, name, setupOf, pid] of [['mediaBridge', 'Media bridge', 'media bridge', bridgeSetup, 1000], ['audioBridge', 'Audio bridge', 'audio bridge', audioBridgeSetup, 2000]]) {
+for (const [runner, Title, name, setupOf, pid] of [['mediaBridge', 'Media bridge', 'media bridge', bridgeSetup, 1000], ['audioBridge', 'Audio bridge', 'audio bridge', audioBridgeSetup, 2000],
+  ['launcherBridge', 'App launcher bridge', 'app launcher bridge', launcherBridgeSetup, 3000]]) {
   const lost = `${Title}: a line written to it was lost: write EPIPE`;
 
   test(`${runner}: a line written to a bridge that has just died is lost, logged once, and the bridge is started again as before`, () => {
@@ -1495,4 +1496,111 @@ test('mouse lock: a misspelled or missing option is refused, and so is another b
   }
   assert.throws(() => deckBridgeChooser({ ...good }), /deckBridgeChooser: unknown option "screen"/);
   assert.throws(() => mouseLockBridge({ ...good, spawn: () => {}, setTimeout: () => {} }), /mouseLockBridge: option "started" must be a function/);
+});
+
+// ---------- the App launcher's bridge ----------
+// A helper's again. What the helper sends it and makes of its answers is tested in launcher-edge/test.
+
+const LAUNCHER = path.join(ROOT, 'launcher-edge', 'helper');
+const launcherScriptArgs = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(LAUNCHER, 'launcher.ps1')];
+
+// As bridgeSetup above, for the App launcher's bridge.
+function launcherBridgeSetup({ files = [INSTALLED], native } = {}) {
+  const b = { files, stopping: false, time: 0, logs: [], exe: 'ok', script: 'ok', spawned: [], started: [], timers: [], lateErrors: [], spawnedWhileStopping: 0 };
+  const spawn = (file, args, options) => {
+    if (b.stopping) b.spawnedWhileStopping++;
+    const kind = file === 'powershell.exe' ? 'script' : 'exe';
+    if (b[kind] === 'throw') throw new Error(`spawn ${file} UNKNOWN`);
+    const child = new EventEmitter();
+    Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? 3000 + b.spawned.length : undefined });
+    if (!b.noStdin) child.stdin = fakeStdin();
+    b.spawned.push(child);
+    if (!child.alive) b.lateErrors.push(() => child.emit('error', new Error(`spawn ${file} ENOENT`)));
+    return child;
+  };
+  b.bridge = launcherBridge({
+    dir: LAUNCHER, native, exists: p => b.files.includes(p), log: (...a) => b.logs.push(a.join(' ')), stopping: () => b.stopping, now: () => b.time,
+    spawn, setTimeout: (fn, ms) => { b.timers.push({ at: b.time + ms, ms, fn }); },
+    started: child => { b.started.push(child); }
+  });
+  b.live = () => b.spawned.filter(c => c.alive);
+  b.exit = (child, code = 1, ms = 60 * SECOND) => { b.time += ms; child.alive = false; child.emit('exit', code); };
+  b.lateError = () => b.lateErrors.shift()();
+  b.tick = () => { b.timers.sort((x, y) => x.at - y.at); const t = b.timers.shift(); b.time = Math.max(b.time, t.at); t.fn(); };
+  return b;
+}
+
+test('launcherBridge: starts the exe, installed or built, hands the process to the helper and logs how it runs', () => {
+  for (const [files, native] of [[[INSTALLED, BUILT], undefined], [[BUILT], true]]) {
+    const b = launcherBridgeSetup({ files, native });
+    b.bridge.start();
+    const [child] = b.spawned;
+    assert.deepEqual([child.file, child.args, child.options], [files[0], ['launcher'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+    assert.strictEqual(b.bridge.child(), child);
+    assert.deepEqual(b.started, [child]);
+    // The line CI looks for in the installed helper's log (installer/smoke-test.ps1).
+    assert.deepEqual(b.logs, ['Started app launcher bridge (pid 3000) via edge-native']);
+  }
+});
+
+test('launcherBridge: without the exe, or with native: false, it starts the script exactly as before', () => {
+  for (const options of [{ files: [] }, { native: false }]) {
+    const b = launcherBridgeSetup(options);
+    b.bridge.start();
+    const [child] = b.spawned;
+    assert.deepEqual([child.file, child.args, child.options], ['powershell.exe', launcherScriptArgs, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+    assert.deepEqual(b.logs, ['Started app launcher bridge (pid 3000) via powershell']);
+  }
+});
+
+test('launcherBridge: an exe that appears later is picked up at the next start', () => {
+  const b = launcherBridgeSetup({ files: [] });
+  b.bridge.start();
+  b.files = [INSTALLED];
+  b.exit(b.spawned[0]);
+  assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+  b.tick();
+  assert.deepEqual(b.spawned.map(c => c.kind), ['script', 'exe']);
+});
+
+test('launcherBridge: an exe that fails to launch is replaced by the script right away, for good, whichever way it fails', () => {
+  for (const how of ['throw', 'nopid']) {
+    const b = launcherBridgeSetup();
+    b.exe = how;
+    b.bridge.start();
+    if (how === 'nopid') b.lateError();
+    const script = b.spawned.at(-1);
+    assert.deepEqual([script.file, script.args], ['powershell.exe', launcherScriptArgs]);
+    assert.deepEqual(b.started, [script]);
+    assert.match(b.logs[0], /^App launcher bridge failed to launch via edge-native, using powershell instead: spawn /);
+    b.exe = 'ok';
+    b.exit(script);
+    b.tick();
+    assert.equal(b.spawned.at(-1).file, 'powershell.exe');
+  }
+});
+
+test('launcherBridge: an exe that stops three times within 10 seconds is replaced by the script', () => {
+  const b = launcherBridgeSetup();
+  b.bridge.start();
+  for (let i = 0; i < 3; i++) { b.exit(b.bridge.child(), 1, 200); b.tick(); }
+  assert.deepEqual(b.spawned.map(c => c.kind), ['exe', 'exe', 'exe', 'script']);
+  assert.match(b.logs.at(-2), /^App launcher bridge: edge-native stopped within 10s of starting, 3 times in a row\. PowerShell \(launcher\.ps1\) runs it from here on/);
+});
+
+test('launcherBridge: nothing is started while the helper is stopping', () => {
+  const b = launcherBridgeSetup();
+  b.bridge.start();
+  b.stopping = true;
+  b.exit(b.spawned[0], null);
+  assert.deepEqual([b.spawned.length, b.timers.length, b.logs.length], [1, 0, 1]);
+});
+
+test('launcherBridge: a misspelled or missing option is refused, and so is another bridge\'s own', () => {
+  const good = { dir: LAUNCHER, native: undefined, exists: () => true, log: () => {}, stopping: () => false };
+  assert.doesNotThrow(() => launcherBridgeChooser(good));
+  for (const wrong of ['nativ', 'appMatch', 'bands', 'screen']) assert.throws(() => launcherBridgeChooser({ ...good, [wrong]: 1 }), new RegExp(`launcherBridgeChooser: unknown option "${wrong}"`));
+  const { native: _, ...withoutNative } = good;
+  assert.throws(() => launcherBridgeChooser(withoutNative), /launcherBridgeChooser: option "native" is missing/);
+  assert.throws(() => launcherBridge({ ...good, spawn: () => {}, setTimeout: () => {} }), /launcherBridge: option "started" must be a function/);
 });

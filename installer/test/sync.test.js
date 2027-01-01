@@ -23,6 +23,12 @@ test('your files come along once and are never overwritten', () => {
   assert.deepEqual([read(to, 'edge-dashboard/layout.json'), read(to, 'edge-dashboard/deck-icons/a.png'), read(to, 'edge-dashboard/main.js'), read(to, 'homelab-edge/helper/config.json')], ['old', 'p', null, 'newer']);
 });
 
+test('the App launcher\'s own config.json, with the choice of the script, comes along', () => {
+  const old = dir({ 'launcher-edge/helper/config.json': '{ "native": false }', 'launcher-edge/helper/helper.log': 'x' }), to = dir({});
+  assert.deepEqual(bringYours(old, to), ['launcher-edge/helper/config.json']);
+  assert.equal(read(to, 'launcher-edge/helper/config.json'), '{ "native": false }');
+});
+
 test('every git-ignored settings file is brought along', () => {
   const root = path.join(__dirname, '..', '..');
   const rules = fs.readFileSync(path.join(root, '.gitignore'), 'utf8').split(/\r?\n/).map(l => l.trim().replace(/\/$/, ''))

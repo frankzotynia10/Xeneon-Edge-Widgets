@@ -9,12 +9,14 @@ const HOSTED = require.main !== module;
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const net = require('net');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { mediaBridge, audioBridge, dropFailedWrites } = require('../../edge-helper/native.js');
 const modes = require('../../edge-helper/modes.js');
 const timeline = require('../../edge-helper/position.js');
+const { rustApp } = require('./rust-app.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -48,8 +50,10 @@ const state = {
   position: 0, duration: 0, positionAt: 0, // positionAt = ms timestamp when position was sampled
   trackKey: '',
   art: null,
-  // from the UI Automation bridge (uia.ps1)
+  // ui: from the UI Automation bridge (uia.ps1). favorite: from there too, or from apple-music-rust (showPlayer)
   ui: false, favorite: null,
+  // While the player shown is apple-music-rust: 'ready', or 'off' when it can't be reached. Not sent for another one.
+  rustApp: undefined,
   // shuffle and repeat: from uia.ps1 for Apple's app, else from the media bridge when the player offers them
   // there (edge-helper/modes.js). The widget shows each only while it is available.
   shuffle: false, repeat: 'off', shuffleAvailable: false, repeatAvailable: false,
@@ -75,6 +79,37 @@ const modeControl = modes.controller({
   sendUi: request => { uiRequest(request).catch(() => {}); },
   broadcast: () => broadcast()
 });
+
+// ---------- apple-music-rust: its star and playlists (rust-app.js) ----------
+const rust = rustApp({
+  connect: net.connect, setTimeout, clearTimeout, log,
+  changed: () => { if (showPlayer()) broadcastNow(); }
+});
+let uiFavorite = null;   // what uia.ps1 says about Apple's app
+
+// Whether the star and the library are apple-music-rust's. The player shown decides; without one, Apple's app when its
+// window is there.
+function onRustApp() {
+  if (state.status === 'ready') return /apple-music-rust/i.test(sessionApp);
+  return !state.ui && rust.connected();
+}
+
+// Puts the star and the library of the player shown into `state`. True when that changed something.
+function showPlayer() {
+  const next = onRustApp()
+    ? { favorite: rust.favorite(), rustApp: rust.connected() ? 'ready' : 'off' }
+    : { favorite: uiFavorite, rustApp: undefined };
+  const changed = Object.keys(next).some(k => state[k] !== next[k]);
+  Object.assign(state, next);
+  return changed;
+}
+
+// What the library asks for while apple-music-rust is shown.
+async function rustBrowse(req, args) {
+  if (req === 'playlists') return { playlists: await rust.playlists() };
+  if (req === 'playAll') return rust.play(String(args.target), args.shuffle === true);
+  throw new Error('apple-music-rust doesn\'t offer that to other programs');
+}
 
 // ---------- websocket server ----------
 const wss = new WebSocketServer({ noServer: true });
@@ -112,7 +147,8 @@ wss.on('connection', (ws, req) => {
       case 'repeat':
         return modeControl.tap(msg.action);
       case 'favorite':
-        if (state.favorite !== null) { state.favorite = !state.favorite; broadcast(); }
+        if (onRustApp()) return rust.tapFavorite();
+        if (uiFavorite !== null) { uiFavorite = !uiFavorite; showPlayer(); broadcast(); }
         return uiRequest({ cmd: 'favorite' }).catch(() => {});
       case 'seek': {
         const pos = Number(msg.pos);
@@ -128,9 +164,13 @@ wss.on('connection', (ws, req) => {
       case 'art': return lookupArt(ws, msg.items || []);
       case 'browse': {
         if (!BROWSE.has(msg.req)) return;
-        const { action, req: r, rid, ...args } = msg;
+        const { action, req: r, rid, rustApp: forRust, ...args } = msg;
+        const onRust = onRustApp();
+        // The widget says so when it asks apple-music-rust. An ID of one player means nothing to the other. Only a widget
+        // from before this shows the error: a newer one drops what it asked of the player before.
+        if (onRust !== !!forRust) return reply(ws, { type: 'browse', rid, req: r, ok: false, error: 'This widget needs an update for apple-music-rust' });
         if (r === 'play' || r === 'playAll') log(`Browse: ${r} ${args.title || args.target || ''} (${args.mode || ''})`);
-        uiRequest({ cmd: r, ...args }, 60000)
+        (onRust ? rustBrowse(r, args) : uiRequest({ cmd: r, ...args }, 60000))
           .then(data => reply(ws, { type: 'browse', rid, req: r, ok: true, data }))
           .catch(e => { log(`Browse ${r} failed:`, e.message); reply(ws, { type: 'browse', rid, req: r, ok: false, error: e.message }); });
       }
@@ -144,6 +184,13 @@ function reply(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj));
 function broadcast() {
   const data = snapshot();
   for (const c of wss.clients) if (c.readyState === 1) c.send(data);
+}
+
+// The widget counts on from the position it is sent, so news about something else carries where the song is now.
+function broadcastNow() {
+  state.position = currentPosition();
+  state.positionAt = Date.now();
+  broadcast();
 }
 
 function startServers() {
@@ -209,6 +256,7 @@ function onTrackState(s) {
   if (!s.active) {
     if (state.status === 'idle') return false;
     Object.assign(state, { status: 'idle', title: '', artist: '', album: '', playing: false, position: 0, duration: 0, positionAt: now, trackKey: '', art: null });
+    showPlayer();
     log('Apple Music session gone');
     broadcast();
     return true;
@@ -234,8 +282,10 @@ function onTrackState(s) {
     status: 'ready', title: s.title || '', artist, album, playing,
     canNext: !!s.canNext, canPrev: !!s.canPrev, duration: s.duration || 0, trackKey: s.trackKey
   });
+  const other = showPlayer();
   if (changed) { state.position = s.position || 0; state.positionAt = now; broadcast(); }
-  return changed;
+  else if (other) broadcastNow();   // the same song, in the other player
+  return changed || other;
 }
 
 // ---------- generic PowerShell child with auto-restart ----------
@@ -283,9 +333,8 @@ function onUiLine(line) {
   try { msg = JSON.parse(line); } catch { return; }
   if (msg.type === 'ext') {
     modeControl.onUi(msg, () => {
-      const favorite = msg.favorite === undefined ? null : msg.favorite;
-      if (state.favorite === favorite) return false;
-      state.favorite = favorite;
+      uiFavorite = msg.favorite === undefined ? null : msg.favorite;
+      if (!showPlayer()) return false;
       broadcast();
       return true;
     });
@@ -440,6 +489,7 @@ async function findCover(trackKey, title, artist) {
 let stopping = false;
 function stopBridges() {
   stopping = true;
+  rust.stop();
   for (const c of [bridge.child(), ui && ui.proc, audio && audio.proc]) if (c) { try { c.stdin.end(); c.kill(); } catch { /* ignore */ } }
 }
 function shutdown() { stopBridges(); process.exit(0); }
@@ -456,7 +506,9 @@ ui = startChild('controls', 'uia.ps1', [], onUiLine);
 ui.onExit = () => {
   for (const [, p] of uiPending) { clearTimeout(p.timer); p.reject(new Error('Apple Music controls restarted')); }
   uiPending.clear(); modeControl.uiGone();
+  if (showPlayer()) broadcastNow();   // without Apple's window, apple-music-rust may be next
 };
+rust.start();
 audio = startAudio(onAudioLine);
 audio.onStart = () => { visOn = null; setTimeout(updateVis, 3000); };
 

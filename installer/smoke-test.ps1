@@ -13,6 +13,9 @@ function Wait-For([scriptblock]$test, $seconds = 60) { $end = (Get-Date).AddSeco
 $old = 'C:\old\xeneon-edge'
 git clone -q . $old
 '{ "pages": [{ "name": "Mine", "items": [] }], "mouseLock": false }' | Set-Content "$old\edge-dashboard\layout.json"
+# The choice made in the tray, which goes before the layout's: the mouse lock only runs here if this file comes along
+# too. This PC has no 2560x720 screen, so there is nothing for it to keep the mouse off.
+'{ "mouseLock": true }' | Set-Content "$old\edge-dashboard\prefs.json"
 '{ "clientId": "1", "clientSecret": "x" }' | Set-Content "$old\discord-edge\helper\config.json"
 '{ "secret": 1 }' | Set-Content "$old\discord-edge\helper\token.json"
 & "$old\edge-helper\install-watchdog.ps1" | Out-Null
@@ -62,6 +65,7 @@ Check 'Apple Music media bridge started with the native helper' (Wait-For { try 
 Check 'Apple Music audio bridge started with the native helper' (Wait-For { try { (Test-Path $musicLog) -and [bool](Select-String -Path $musicLog -Pattern 'Started audio bridge \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 $dashLog = "$app\edge-dashboard\dashboard.log"
 Check 'Deck key sender started with the native helper' (Wait-For { try { (Test-Path $dashLog) -and [bool](Select-String -Path $dashLog -Pattern 'Started deck key sender \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
+Check 'Mouse lock started with the native helper, as chosen in the prefs.json that came along' (Wait-For { try { (Test-Path $dashLog) -and [bool](Select-String -Path $dashLog -Pattern 'Started mouse lock \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -119,7 +123,7 @@ Check 'uninstall keeps your files' (Test-Path "$app\edge-dashboard\layout.json")
 # For information only: what ran Apple Music's media and audio bridges, and what they said.
 '--- media and audio bridge (apple-music-edge helper.log)'
 try { if (Test-Path $musicLog) { Select-String -Path $musicLog -Pattern 'media bridge|audio bridge|bridge:|audio:' | Select-Object -First 60 | ForEach-Object { $_.Line } } else { 'no helper.log' } } catch { "could not read it: $_" }
-# And what ran the Deck's key sender, and what it said.
-'--- deck key sender (dashboard.log)'
-try { if (Test-Path $dashLog) { Select-String -Path $dashLog -Pattern 'deck key sender|Deck key' | Select-Object -First 60 | ForEach-Object { $_.Line } } else { 'no dashboard.log' } } catch { "could not read it: $_" }
+# And what ran the Deck's key sender and the mouse lock, and what they said.
+'--- deck key sender and mouse lock (dashboard.log)'
+try { if (Test-Path $dashLog) { Select-String -Path $dashLog -Pattern 'deck key sender|Deck key|mouse lock' | Select-Object -First 60 | ForEach-Object { $_.Line } } else { 'no dashboard.log' } } catch { "could not read it: $_" }
 if ($failed) { throw "$failed check(s) failed" }

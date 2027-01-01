@@ -17,7 +17,7 @@ The installed Edge Dashboard sets all of this up by itself, in `%LOCALAPPDATA%\E
 
 This folder also holds the startup watchdog (`watchdog.js`, `run-watchdog.vbs`, `install-watchdog.ps1`, log in `watchdog.log`) and `sleep-toggle.vbs`.
 
-Each widget keeps its own folder, config and log, so the widgets didn't change. Apple Music's bridges are still separate child processes: the media bridge (`edge-native.exe smtc`, or the PowerShell script `smtc.ps1` when the exe isn't there or can't be used), the audio bridge (`edge-native.exe audio`, or `audio.ps1` in the same way) and the PowerShell script `uia.ps1`. So is the App Launcher's bridge (`edge-native.exe launcher`, or `launcher.ps1` in the same way). That way, a slow library browse can't freeze now-playing or the visualizer.
+Each widget keeps its own folder, config and log, so the widgets didn't change. Apple Music's bridges are still separate child processes: the media bridge (`edge-native.exe smtc`, or the PowerShell script `smtc.ps1` when the exe isn't there or can't be used), the audio bridge (`edge-native.exe audio`, or `audio.ps1` in the same way) and the PowerShell script `uia.ps1`. So are the App Launcher's bridge (`edge-native.exe launcher`, or `launcher.ps1` in the same way) and the [sleep cover](#edge-sleep-cover). That way, a slow library browse can't freeze now-playing or the visualizer.
 
 - **Startup and restarts:** the "Edge Widget Helpers" scheduled task (`watchdog.js` here, registered by `install-watchdog.ps1`, or by the installed app) starts this at login and checks it every 5 minutes. It restarts the helper if the process is gone or no widget answers. If only some don't answer, it names them in `watchdog.log` and leaves the helper running.
 - **If one widget breaks:** if a widget fails to start or throws an error, it's logged in `edge-helper.log` (naming which widget) and the others keep running. Too many errors in a minute makes the helper exit, so the watchdog restarts it cleanly.
@@ -46,5 +46,10 @@ A full-screen, heavily dimmed wallpaper over the Xeneon Edge, with a faint cente
 | `clock` | `true` | Faint time and date. It moves a few pixels each minute. |
 | `tapToWake` | `true` | Tapping the Edge wakes it. |
 | `screenWidth` / `screenHeight` | `2560` / `720` | How the Edge's screen is recognized. |
+| `native` | `true` | `false` has the PowerShell script draw the cover (see below). Not in the file by default. Unlike the other keys, it counts from the helper's next start. |
 
-The cover is drawn by `sleep.ps1`, a hidden window. The system module restarts it if it ever exits.
+**What draws it:** `edge-native.exe` (`edge-native sleep`), a small native program (source in `../edge-native`), or the PowerShell script `sleep.ps1` where the exe isn't there or won't run. The cover looks the same with both. `system.log` says which: `Started sleep cover (pid ...) via edge-native` or `via powershell`. The system module restarts it if it ever exits.
+- The exe takes about 2 MB of memory, and about 10 while the cover is on. The script takes 65 to 80.
+- The exe reads the wallpaper when the cover goes on, so a wallpaper you changed in the meantime is the one you see. If it can't be used, `system.log` says why at that moment, and the cover is a dark gradient.
+- The installed Edge Dashboard ships the exe. A git checkout without it uses the script automatically; to get the exe there too, run `cargo build --release` in `edge-native/` (needs [Rust](https://rustup.rs)).
+- To force the script, add `"native": false` to `sleep.json` and restart the helper.

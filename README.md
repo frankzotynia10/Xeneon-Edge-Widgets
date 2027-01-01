@@ -2,6 +2,10 @@
 
 Widgets for the Corsair Xeneon Edge, with or without iCUE, the background helper that powers them, and a set of World of Warcraft raid marker icons for Stream Deck.
 
+![The Edge Dashboard filling the 2560×720 screen: Apple Music and Sensor Box on the left, Discord voice in the middle, the Deck on the right](docs/screenshots/dashboard.png)
+
+*The Edge Dashboard at the Edge's full 2560×720, with the "Main" page of its example layout. Sample data, like every picture here.*
+
 | Widget | What it does | Folder |
 |---|---|---|
 | **Discord voice** | Mute, deafen, Go Live and leave. Shows who's in your voice channel and who's speaking. | `discord-edge/` |
@@ -18,6 +22,39 @@ Widgets for the Corsair Xeneon Edge, with or without iCUE, the background helper
 | **Deck** | A button deck in place of the Virtual Stream Deck: hotkeys, text, commands, pages and folders, and a profile that follows the app in front (WoW). Edge dashboard only. | `deck-edge/` |
 
 Each folder has its own README with details and settings.
+
+## What they look like
+Each picture is the widget's real page at the size it normally has on the Edge, showing made-up sample data. Click one for that widget's README. They are made by [`docs/screenshots/make.js`](docs/screenshots/README.md).
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top"><a href="discord-edge/README.md"><img src="docs/screenshots/discord.png" alt="Discord voice widget: five people in a voice channel, one speaking and one muted, three favorite channels, and Mute, Deafen, Go Live and Leave buttons"></a><br><b>Discord voice</b> (M, 840×704)</td>
+<td width="50%" align="center" valign="top"><a href="deck-edge/README.md"><img src="docs/screenshots/deck.png" alt="Deck widget: a grid of buttons for a terminal, a folder, OBS, lights and scenes, a mouse battery gauge, and brightness and volume sliders"></a><br><b>Deck</b> (M, 840×704)</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><a href="teams-edge/README.md"><img src="docs/screenshots/teams.png" alt="Teams widget in a meeting: the status on top, then Mute, Camera, Raise hand and Leave, a row of reactions, and Blur, Share and Chat"></a><br><b>Teams</b> (M, 840×704)</td>
+<td width="50%" align="center" valign="top"><a href="claude-edge/README.md"><img src="docs/screenshots/claude.png" alt="Claude widget: usage limits in the header and five Claude Code sessions marked Needs you, Working, Your turn or Idle, with steps, context bars and running agents"></a><br><b>Claude</b> (M, 840×704)</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><a href="apple-music-edge/README.md"><img src="docs/screenshots/apple-music.png" alt="Apple Music widget: album art, song title, artist and album, a seek bar, a favorite star, play/pause and visualizer bars"></a><br><b>Apple Music</b> (S, 840×344)</td>
+<td width="50%" align="center" valign="top"><a href="sensor-box-edge/README.md"><img src="docs/screenshots/sensor-box.png" alt="Sensor Box widget: GPU temperature, usage and VRAM with an FPS badge, and CPU temperature, usage and memory"></a><br><b>Sensor Box</b> (S, 840×344)</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><a href="homelab-edge/README.md"><img src="docs/screenshots/homelab.png" alt="Homelab widget: two servers with ping, uptime, CPU, memory, array or parity check and Docker containers, plus internet and router ping"></a><br><b>Homelab</b> (S, 840×344)</td>
+<td width="50%" align="center" valign="top"><a href="garmin-edge/README.md"><img src="docs/screenshots/garmin.png" alt="Garmin widget: Body Battery, sleep, HRV, readiness, resting heart rate, steps, stress and training load, each with a trend line"></a><br><b>Garmin</b> (S, 840×344)</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><a href="weather-edge/README.md"><img src="docs/screenshots/weather.png" alt="Weather widget: the current temperature and conditions, and a five-day forecast with highs, lows and rain chance"></a><br><b>Weather</b> (S, 840×344)</td>
+<td width="50%" align="center" valign="top"><a href="timer-edge/README.md"><img src="docs/screenshots/timer.png" alt="Timer widget: a countdown ring showing 11:32, preset buttons from 1 minute to 1 hour, minus and plus one minute, and Reset"></a><br><b>Timer</b> (S, 840×344)</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top"><a href="launcher-edge/README.md"><img src="docs/screenshots/launcher.png" alt="App Launcher widget: eight app tiles with icons and names, with a bar under the ones that are open"></a><br><b>App Launcher</b> (S, 840×344)</td>
+<td width="50%"></td>
+</tr>
+<tr>
+<td colspan="2" align="center" valign="top"><a href="notifications-edge/README.md"><img src="docs/screenshots/notifications.png" alt="Notifications widget at its wide size: the count with Clear and Apps on the left, and recent notifications from Teams, Outlook and Discord as cards with sender, subject and preview"></a><br><b>Notifications</b> (Wide, 1690×344)</td>
+</tr>
+</table>
 
 There are two ways to run them:
 - **Edge Dashboard** (recommended): a Windows app that shows all the widgets full-screen on the Edge, without iCUE. It has an installer and updates itself.

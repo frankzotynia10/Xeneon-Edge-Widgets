@@ -1,5 +1,7 @@
 # Teams widget for Xeneon Edge
 
+<img src="../docs/screenshots/teams.png" alt="Teams widget in a meeting: the status on top, then Mute, Camera, Raise hand and Leave, a row of reactions, and Blur, Share and Chat" width="520">
+
 Meeting controls for Microsoft Teams (the new Teams app) on the Edge. You don't need to sign in or get IT approval.
 
 `helper/` serves the widget on `ws://localhost:6793` and runs inside the combined Edge helper (`../edge-helper`). It gets meeting state in one of two ways:

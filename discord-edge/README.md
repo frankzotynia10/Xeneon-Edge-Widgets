@@ -1,5 +1,7 @@
 # Discord Voice widget for Xeneon Edge
 
+<img src="../docs/screenshots/discord.png" alt="Discord voice widget: five people in a voice channel, one speaking and one muted, three favorite channels, and Mute, Deafen, Go Live and Leave buttons" width="520">
+
 > **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Two parts:

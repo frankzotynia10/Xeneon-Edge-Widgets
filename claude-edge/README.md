@@ -1,5 +1,7 @@
 # Claude
 
+<img src="../docs/screenshots/claude.png" alt="Claude widget: usage limits in the header and five Claude Code sessions marked Needs you, Working, Your turn or Idle, with steps, context bars and running agents" width="520">
+
 Your Claude Code sessions at a glance, so you can see from the Edge when one needs you.
 
 | State | Means |

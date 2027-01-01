@@ -1290,6 +1290,61 @@ test('start() called again after a script that could not be launched tries it no
   assert.equal(b.spawned.length, 1);   // the one that threw was never a process
 });
 
+test('start() called again and again while nothing can be launched: one line for each try, and one wait at most', () => {
+  for (const how of ['throw', 'nopid']) for (const setupOf of [deckBridgeSetup, bridgeSetup, audioBridgeSetup]) {
+    const b = setupOf({ files: [] });
+    b.script = how;
+    const failed = /^(Deck key sender|Media bridge|Audio bridge) failed to launch via powershell, trying again in 30s: spawn /;
+    // 50 commands, a tenth of a second apart.
+    for (let i = 1; i <= 50; i++) {
+      b.time = i * 100;
+      b.bridge.start();
+      if (how === 'nopid') b.lateError();
+      assert.equal(b.logs.length, i, how);
+      assert.match(b.logs.at(-1), failed);
+      // The one wait is the first try's, however many tries failed since.
+      assert.deepEqual(b.timers.map(t => t.at), [30100], `${how}, after ${i} tries`);
+    }
+    // It runs out: tried again, which is one more line and the next wait.
+    b.tick();
+    if (how === 'nopid') b.lateError();
+    assert.equal(b.logs.length, 51);
+    assert.deepEqual(b.timers.map(t => t.at), [60100]);
+    assert.equal(b.bridge.child(), null);
+    // PowerShell is back by the time that one runs out.
+    b.script = 'ok';
+    b.tick();
+    assert.strictEqual(b.bridge.child(), b.live()[0]);
+    assert.match(b.logs.at(-1), /^Started .* via powershell$/);
+    assert.deepEqual(b.timers, []);
+  }
+});
+
+test('a wait after a failed launch that was overtaken by a start which worked starts nothing, and the next failed launch has a wait of its own', () => {
+  const b = deckBridgeSetup({ files: [] });
+  b.script = 'throw';
+  b.bridge.start();                               // fails at 0 s, waits until 30 s
+  b.script = 'ok';
+  b.time = 5 * SECOND;
+  b.bridge.start();                               // works at 5 s
+  b.script = 'throw';
+  b.exit(b.spawned[0], 1, 10 * SECOND);           // stops at 15 s, waits until 17 s
+  b.tick();                                       // 17 s: fails to launch, and the first wait still runs
+  assert.deepEqual(b.timers.map(t => t.at), [30000]);
+  assert.equal(b.logs.filter(l => /failed to launch via powershell, trying again in 30s/.test(l)).length, 2);
+  b.tick();                                       // 30 s: tried again, as the line at 17 s said it would be
+  assert.equal(b.logs.filter(l => /failed to launch via powershell, trying again in 30s/.test(l)).length, 3);
+  assert.deepEqual(b.timers.map(t => t.at), [60000]);
+  // A start that works in between: the wait that is left starts nothing when it ends.
+  b.script = 'ok';
+  b.bridge.start();
+  assert.equal(b.live().length, 1);
+  b.tick();
+  assert.equal(b.live().length, 1);
+  assert.equal(b.spawned.length, 2);
+  assert.deepEqual(b.timers, []);
+});
+
 test('start() called again does not start a bridge while the helper is stopping', () => {
   const b = bridgeSetup();
   b.bridge.start();
@@ -1318,6 +1373,7 @@ test('deckBridge: with start() called at any moment there is one key sender at m
       if (live.length) assert.strictEqual(b.bridge.child(), live[0], `the running key sender is not the current one: ${where}`);
       assert.ok(live.length + b.lateErrors.length + b.timers.length >= 1, `nothing is running and nothing is on its way: ${where}`);
       assert.deepEqual(b.started, b.spawned.filter(c => c.pid !== undefined), `the dashboard was not handed every process that started, once: ${where}`);
+      assert.ok(b.timers.filter(t => t.ms === 30000).length <= 1, `more than one wait after a failed launch: ${where}`);
     };
     b.bridge.start();
     check('start');

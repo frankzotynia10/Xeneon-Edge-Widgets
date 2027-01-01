@@ -121,7 +121,8 @@ function bridgeChooser(bridge, options) {
         log(`${bridge.title} failed to launch via ${run.via}:`, error.message);
         return null;
       }
-      // There is nothing else to run it with. One line per try, so two a minute at most.
+      // There is nothing else to run it with. One line per try: two a minute from the waiting, and one more for
+      // each start() the dashboard calls in between (runBridge).
       log(`${bridge.title} failed to launch via ${run.via}, trying again in ${RELAUNCH_MS / 1000}s:`, error.message);
       return RELAUNCH_MS;
     }
@@ -174,7 +175,8 @@ function dropFailedWrites(child, lost) {
 // Returns { start, child }: start() is called once by the helper, child() is the bridge's process or null.
 // There is never more than one of a bridge, and unless the helper is stopping there is always one running or on its way.
 // start() may be called again at any time: it does nothing while the bridge is running or being launched, and
-// otherwise starts it now instead of at the end of the wait it was in.
+// otherwise starts it now instead of at the end of the wait it was in. While nothing can be launched, every such call
+// is one try and one line in the log, and all of them together leave one wait behind.
 function runBridge(bridge, options) {
   const { spawn, setTimeout, started, ...rest } = options;
   for (const [k, v] of Object.entries({ spawn, setTimeout, started })) if (typeof v !== 'function') throw new TypeError(`${bridge.runner}: option "${k}" must be a function`);
@@ -183,6 +185,17 @@ function runBridge(bridge, options) {
   let current = null;
   let turn = 0;   // goes up with every start, so a wait that was overtaken by one starts nothing when it ends
   const later = ms => { const mine = turn; setTimeout(() => { if (mine === turn) start(); }, ms); };
+  // The wait after a launch that failed. start() may be called while it runs (the dashboard does, with every
+  // command), and each call is a try that can fail in turn: those share the one wait that is running instead of
+  // each leaving one behind. When it ends it starts the bridge only if the last thing that happened is still a
+  // launch that failed.
+  let waiting = false, failedTurn = 0;
+  const relaunchLater = ms => {
+    failedTurn = turn;
+    if (waiting) return;
+    waiting = true;
+    setTimeout(() => { waiting = false; if (failedTurn === turn) start(); }, ms);
+  };
 
   function start(run) {
     if (current) return;
@@ -196,7 +209,7 @@ function runBridge(bridge, options) {
       over = true;
       if (current === child) current = null;
       const instead = chooser.launchFailed(run, e);
-      if (typeof instead === 'number') later(instead);
+      if (typeof instead === 'number') relaunchLater(instead);
       else if (instead) start(instead);
     };
     try {

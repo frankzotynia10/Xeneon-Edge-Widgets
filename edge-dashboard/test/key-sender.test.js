@@ -308,6 +308,31 @@ test('with neither the exe nor PowerShell to launch, a command fails and the das
   assert.equal(next.end, 'ok');
 });
 
+test('with nothing to launch, 50 commands are 50 tries: each fails, each is one line in the log, and one wait is left behind', async () => {
+  for (const how of ['throw', 'nopid']) {
+    const k = setup({ files: [] });
+    k.script = how;
+    const sent = [];
+    for (let i = 0; i < 50; i++) {
+      k.time += 100;
+      sent.push(k.send('V ' + i));
+      if (how === 'nopid') k.lateError();
+    }
+    await settle();
+    assert.deepEqual(sent.map(s => s.end), Array(50).fill('key sender stopped'));
+    assert.equal(k.logs.length, 50, how);
+    assert.ok(k.logs.every(l => /^Deck key sender failed to launch via powershell, trying again in 30s: spawn /.test(l)), k.logs.join('\n'));
+    assert.deepEqual(k.timers.map(t => t.ms), [30000], how);
+    assert.equal(k.starts, 0);
+    // That wait brings it back by itself once PowerShell can be launched.
+    k.script = 'ok';
+    k.tick();
+    assert.equal(k.starts, 1);
+    assert.match(k.logs.at(-1), /^Started deck key sender \(pid \d+\) via powershell$/);
+    assert.deepEqual(k.timers, []);
+  }
+});
+
 test('an exe that stops three times within 10 seconds of starting is replaced by the script, until the dashboard restarts', () => {
   const k = setup();
   k.sender.start();

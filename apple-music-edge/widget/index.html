@@ -409,6 +409,7 @@
       if (msg.type === 'state') {
         var prevKey = state && state.trackKey;
         state = msg.state;
+        followPlayer();
         if (!dragging) { posBase = state.position || 0; posAt = Date.now(); }
         if (prevKey !== state.trackKey) slideIn();
         render();
@@ -472,8 +473,9 @@
     $('mini-play-path').setAttribute('d', r && state.playing ? PAUSE : PLAY);
     $('btn-play').setAttribute('aria-label', r && state.playing ? 'Pause' : 'Play');
 
-    $('btn-fav').disabled = !(ui && state.favorite !== null);
-    $('btn-fav').classList.toggle('on', !!(ui && state.favorite));
+    var fav = ui || (r && state.rustApp);
+    $('btn-fav').disabled = !(fav && state.favorite !== null);
+    $('btn-fav').classList.toggle('on', !!(fav && state.favorite));
 
     // Shuffle and repeat, in the library's side column: each only for a player that offers it.
     var canShuffle = !!(state && state.shuffleAvailable), canRepeat = !!(state && state.repeatAvailable);
@@ -701,15 +703,36 @@
   function browse(req, args, cb) {
     var id = ++rid, o = args || {};
     o.action = 'browse'; o.req = req; o.rid = id;
+    if (rustApp) o.rustApp = true;
     pending[id] = cb;
     if (!send(o)) { delete pending[id]; cb({ ok: false, error: 'Helper not running' }); }
   }
   function onBrowse(msg) { var cb = pending[msg.rid]; if (cb) { delete pending[msg.rid]; cb(msg); } }
 
+  // apple-music-rust shares its playlists and nothing else of its library. '' while another player is shown, else
+  // what the helper says: 'ready', or 'off' when it can't reach the app.
+  var rustApp = '';
+  var RUST_HELP = {
+    off: ['This needs apple-music-rust 0.3.1 or newer', 'Turn on Settings > Integrations > Allow Other Programs in the app'],
+    songs: ['apple-music-rust doesn’t share your songs with other programs', 'Your playlists are under Playlists'],
+    search: ['apple-music-rust doesn’t offer search to other programs', 'Your playlists are under Playlists'],
+    favorites: ['apple-music-rust lists no Favorite Songs playlist', 'The star on now playing works'],
+    playlist: ['apple-music-rust doesn’t share the songs in a playlist', 'Play and Shuffle work']
+  };
+  // IDs and lists of one player mean nothing to the other: forget them, and the answers still on their way.
+  function followPlayer() {
+    var now = state.rustApp || '';
+    if (now === rustApp) return;
+    rustApp = now; pending = {};
+    lib = { sec: null, target: null, title: '', items: [], total: 0, loading: false, error: null, playlists: null, favId: null, q: '' };
+    $('q').value = '';
+    if (document.body.classList.contains('lib-open')) openLib();
+  }
+
   function openLib() {
     document.body.classList.add('lib-open'); sendVis();
-    if (!lib.sec) showSection('songs');
-    if (!lib.playlists) loadPlaylists();
+    if (!lib.sec) showSection(rustApp ? 'playlists' : 'songs');
+    if (!lib.playlists && !rustApp) loadPlaylists();
   }
   function closeLib() { document.body.classList.remove('lib-open'); sendVis(); $('q').blur(); }
   $('btn-lib').addEventListener('click', openLib);
@@ -754,10 +777,16 @@
 
   function showSection(sec) {
     setNav(sec);
-    document.body.classList.toggle('searching', sec === 'search');
+    document.body.classList.toggle('searching', sec === 'search' && !rustApp);
     $('pane-back').hidden = true;
     $('pane-actions').innerHTML = '';
     lib.sec = sec; lib.items = []; lib.total = 0; lib.error = null;
+    if (rustApp === 'off' || (rustApp && (sec === 'songs' || sec === 'search'))) {
+      lib.target = null;
+      $('pane-title').textContent = sec.charAt(0).toUpperCase() + sec.slice(1);
+      $('pane-count').textContent = '';
+      return showMsg(RUST_HELP[rustApp === 'off' ? 'off' : sec]);
+    }
     if (sec === 'songs') return openList('songs', 'Songs', true);
     if (sec === 'favorites') {
       if (lib.favId) return openList(lib.favId, 'Favorite Songs', true);
@@ -765,15 +794,17 @@
       return loadPlaylists(function (r) {
         if (lib.sec !== 'favorites') return;
         if (lib.favId) openList(lib.favId, 'Favorite Songs', true);
+        else if (r.ok && rustApp) showMsg(RUST_HELP.favorites);
         else showError(r.ok ? 'No Favorite Songs playlist found' : r.error);
       });
     }
     if (sec === 'playlists') {
       lib.target = null;
       $('pane-title').textContent = 'Playlists';
-      if (lib.playlists) return renderPlaylists();
+      // apple-music-rust answers at once, and just after its start it may not have all of them yet
+      if (lib.playlists && !rustApp) return renderPlaylists();
       setLoading('Playlists');
-      return loadPlaylists(function (r) { if (lib.sec === 'playlists') { if (r.ok) renderPlaylists(); else showError(r.error); } });
+      return loadPlaylists(function (r) { if (lib.sec === 'playlists' && !lib.target) { if (r.ok) renderPlaylists(); else showError(r.error); } });
     }
     if (sec === 'search') {
       lib.target = 'search';
@@ -788,8 +819,11 @@
     $('pane-count').textContent = '';
     $('list').innerHTML = '<div id="list-msg"><div class="spinner"></div>Loading from Apple Music…</div>';
   }
+  function showMsg(lines) {
+    $('list').innerHTML = '<div id="list-msg">' + esc(lines[0]) + (lines[1] ? '<small>' + esc(lines[1]) + '</small>' : '') + '</div>';
+  }
   function showError(err) {
-    $('list').innerHTML = '<div id="list-msg">' + esc(err || 'Something went wrong') + '<small>Make sure Apple Music is open (it can be minimized)</small></div>';
+    showMsg([err || 'Something went wrong', rustApp ? '' : 'Make sure Apple Music is open (it can be minimized)']);
   }
 
   function renderPlaylists() {
@@ -815,11 +849,12 @@
     $('act-play').onclick = function () { playAll(false); };
     $('act-shuffle').onclick = function () { playAll(true); };
     if (reset) { lib.items = []; lib.total = 0; setLoading(); }
+    if (rustApp) return showMsg(RUST_HELP.playlist);
     loadMore();
   }
 
   function loadMore() {
-    if (lib.loading || !lib.target || lib.target === 'search') return;
+    if (lib.loading || !lib.target || lib.target === 'search' || rustApp) return;
     if (lib.items.length && lib.items.length >= lib.total) return;
     lib.loading = true;
     var target = lib.target, offset = lib.items.length;

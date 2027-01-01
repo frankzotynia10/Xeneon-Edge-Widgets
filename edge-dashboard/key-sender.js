@@ -12,14 +12,17 @@ const { deckBridge } = require('../edge-helper/native.js');
 function keySender({ started, line, ...options }) {
   for (const [k, v] of Object.entries({ started, line })) if (typeof v !== 'function') throw new TypeError(`keySender: option "${k}" must be a function`);
   const { log } = options;
-  // One for each command that has not been answered yet, oldest first: the process answers them in order, each with
-  // one "ok" or "err <why>".
-  let pending = [];
+  // For each process, one for each command it has not answered yet, oldest first: a process answers its commands in
+  // order, each with one "ok" or "err <why>". Each has a list of its own, because Node may hand over the last of what
+  // a process wrote after it reported the exit, when the next one has commands waiting: those are not answered by it.
+  const unanswered = new WeakMap();
 
   const bridge = deckBridge({
     ...options,
     stopping: () => false,
     started: child => {
+      const pending = [];
+      unanswered.set(child, pending);
       let buf = '';
       child.stdout.on('data', d => {
         buf += d.toString('utf8');
@@ -45,8 +48,9 @@ function keySender({ started, line, ...options }) {
     return new Promise((resolve, reject) => {
       bridge.start();
       const child = bridge.child();
+      const pending = child && unanswered.get(child);
       // Nothing to write to: it could not be launched, and what runs in its place is not there yet.
-      if (!child || child.pid === undefined || !child.stdin) return reject(new Error('key sender stopped'));
+      if (!pending || !child.stdin) return reject(new Error('key sender stopped'));
       pending.push(err => (err ? reject(err) : resolve()));
       child.stdin.write(text + '\n');
     });

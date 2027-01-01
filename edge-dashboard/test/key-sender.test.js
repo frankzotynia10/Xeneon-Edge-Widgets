@@ -179,6 +179,37 @@ test('a key sender that stops: what it had not answered fails, and it is back af
   }
 });
 
+test('what a key sender wrote before it stopped, and Node hands over after the next one started, answers nothing of the next one\'s', async () => {
+  const k = setup();
+  k.sender.start();
+  const [first] = k.spawned;
+  const lost = k.send('K 65');
+  // Node may report the exit before it hands over the last of what the process wrote.
+  k.exit(first, 1);
+  const sent = k.send('V 50');
+  const second = k.spawned[1];
+  assert.deepEqual(second.stdin.written, ['V 50\n']);
+  first.says('ok\n');
+  await settle();
+  assert.equal(lost.end, 'key sender stopped');
+  assert.equal(sent.end, undefined);
+  second.says('err Element not found. (0x80070490)\n');
+  await settle();
+  assert.equal(sent.end, 'Element not found. (0x80070490)');
+  // The answers that follow are still in step with the commands.
+  const next = [k.send('M'), k.send('B')];
+  first.says('err late\nok\n');
+  second.says('ok\n');
+  await settle();
+  assert.deepEqual(next.map(s => s.end), ['ok', undefined]);
+  second.says('err no\n');
+  await settle();
+  assert.deepEqual(next.map(s => s.end), ['ok', 'no']);
+  // What the first one reported besides is still handed on.
+  first.says('vol 40 0\n');
+  assert.deepEqual(k.lines, ['vol 40 0']);
+});
+
 test('a command that comes while the key sender is down starts it at once, and the 2 seconds that were overtaken start nothing', async () => {
   const k = setup();
   k.sender.start();

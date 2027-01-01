@@ -19,22 +19,23 @@ const DASH_PORT = 26800, DEBUG_PORT = 26900;
 const DASH = `http://127.0.0.1:${DASH_PORT}`;
 const SETTLE_MS = 4000;   // after the page has loaded: time for the data to arrive and the bars to finish moving
 
-// The pictures. Sizes are the Edge's own slots: S 840x344, M 840x704, L 1688x704, the whole screen 2560x720.
+// The pictures. Sizes are the Edge's own slots: S 840x344, M 840x704, Wide 1690x344, the whole screen 2560x720.
+// Each widget is drawn at the size it is normally given on the Edge: most of them lay themselves out differently at another.
 const SHOTS = [
   { name: 'dashboard', page: 'Main', w: 2560, h: 720 },   // the dashboard's own page, with layout.example.json's "Main" page
   { name: 'discord', w: 840, h: 704 },
   { name: 'apple-music', w: 840, h: 344 },
-  { name: 'notifications', w: 840, h: 704 },
+  { name: 'notifications', w: 1690, h: 344 },
   { name: 'sensor-box', w: 840, h: 344 },
-  { name: 'teams', w: 1688, h: 704 },
+  { name: 'teams', w: 840, h: 704 },
   // The launcher's app slots are filled in by its build.js from this PC's Start menu, so the picture uses
   // the source page and its own ?apps= preview switch.
   { name: 'launcher', w: 840, h: 344, query: '?apps=' + encodeURIComponent(S.launcher.ids.join('|')) },
   { name: 'weather', w: 840, h: 344 },
   { name: 'claude', w: 840, h: 704 },
-  { name: 'homelab', w: 840, h: 704 },
+  { name: 'homelab', w: 840, h: 344 },
   { name: 'timer', w: 840, h: 344 },
-  { name: 'garmin', w: 840, h: 704 },
+  { name: 'garmin', w: 840, h: 344 },
   { name: 'deck', w: 840, h: 704 },
 ];
 

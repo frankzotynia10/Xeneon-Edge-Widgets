@@ -176,7 +176,7 @@ npm install
 npx electron . --dev
 ```
 - `--dev` opens a framed 1280×360 preview window on your main screen.
-- `npx electron .` pins a borderless window to the Edge. It finds the Edge as the 2560×720 display, and the window stays on top without taking focus, so tapping it never pulls focus out of a game. It has no taskbar button, and it puts itself back in front of the taskbar twice a second, because Windows won't move the taskbar away for a window like this.
+- `npx electron .` pins a borderless window to the Edge. It finds the Edge as the 2560×720 display, and the window stays on top without taking focus, so tapping it never pulls focus out of a game. It has no taskbar button, and it puts itself back in front of the taskbar twice a second, because Windows won't move the taskbar away for a window like this. While the Edge sleep cover is on, it stays behind the cover instead (`stay-in-front.js` asks the Edge helper).
 - `node server.js` serves only the page, so you can open `http://127.0.0.1:6800/` in a browser.
 
 Close iCUE (or turn its Edge dashboard off) first, or the two will fight over the screen.

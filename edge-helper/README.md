@@ -27,7 +27,7 @@ Each widget keeps its own folder, config and log, so the widgets didn't change. 
 The per-widget `install-startup.ps1` scripts are no longer needed. The scheduled task replaces them.
 
 ## Edge sleep cover
-A full-screen, heavily dimmed wallpaper over the Xeneon Edge, with a faint centered clock. It covers whatever is on the Edge, without changing the Edge's brightness.
+A full-screen, heavily dimmed wallpaper over the Xeneon Edge, with a faint centered clock. It covers whatever is on the Edge, without changing the Edge's brightness. The Edge dashboard asks `/sleep/status` twice a second and stays behind the cover while it is on.
 
 **Turning it on and off:**
 - **Deck widget (Edge dashboard):** a button with the **Edge sleep cover** action. It calls `/sleep/toggle` directly, so no hotkey is needed.

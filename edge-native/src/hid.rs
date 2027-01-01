@@ -45,6 +45,29 @@ const FRIENDLY_NAME: DEVPROPKEY = DEVPROPKEY {
 /// which with a device that hangs is for ever.
 const WRITE_WAIT_MS: u32 = 1000;
 
+// Two of Windows' structures are read, or filled in, field by field, so the fields have to be where Windows' headers
+// put them. Checked when this is compiled:
+//   HIDP_CAPS (hidpi.h): 32 numbers of 16 bits. Usage, UsagePage, then the lengths of an input, an output and a
+//   feature report.
+//   SP_DEVINFO_DATA (setupapi.h), on 64-bit Windows: cbSize (4 bytes), ClassGuid (16), DevInst (4) and, at the next
+//   multiple of 8, Reserved (8). SetupDiEnumDeviceInfo refuses one whose cbSize is not these 32.
+const _: () = {
+    assert!(std::mem::size_of::<HIDP_CAPS>() == 64);
+    assert!(std::mem::offset_of!(HIDP_CAPS, Usage) == 0);
+    assert!(std::mem::offset_of!(HIDP_CAPS, UsagePage) == 2);
+    assert!(std::mem::offset_of!(HIDP_CAPS, InputReportByteLength) == 4);
+    assert!(std::mem::offset_of!(HIDP_CAPS, OutputReportByteLength) == 6);
+    assert!(std::mem::offset_of!(HIDP_CAPS, FeatureReportByteLength) == 8);
+};
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(std::mem::size_of::<SP_DEVINFO_DATA>() == 32);
+    assert!(std::mem::offset_of!(SP_DEVINFO_DATA, cbSize) == 0);
+    assert!(std::mem::offset_of!(SP_DEVINFO_DATA, ClassGuid) == 4);
+    assert!(std::mem::offset_of!(SP_DEVINFO_DATA, DevInst) == 20);
+    assert!(std::mem::offset_of!(SP_DEVINFO_DATA, Reserved) == 24);
+};
+
 /// An open device, or an event. Closed when it is dropped.
 pub struct Handle(HANDLE);
 
@@ -113,6 +136,37 @@ fn until_nul(units: &[u16]) -> String {
         .position(|&unit| unit == 0)
         .unwrap_or(units.len());
     String::from_utf16_lossy(&units[..len])
+}
+
+/// Text as Windows keeps it in a device's properties: two bytes for each UTF-16 unit, the low one first. A byte that
+/// is left over is not text.
+fn text_of(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// What battery.rs wants to know of what Windows says about a HID interface.
+fn caps_of(caps: &HIDP_CAPS) -> Caps {
+    Caps {
+        usage: caps.Usage,
+        usage_page: caps.UsagePage,
+        input_len: caps.InputReportByteLength,
+        output_len: caps.OutputReportByteLength,
+        feature_len: caps.FeatureReportByteLength,
+    }
+}
+
+/// An empty SP_DEVINFO_DATA for SetupDiEnumDeviceInfo to fill in, which has to say how long it is.
+fn device_info() -> SP_DEVINFO_DATA {
+    SP_DEVINFO_DATA {
+        cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+        ..Default::default()
+    }
 }
 
 /// The real PC.
@@ -229,13 +283,7 @@ impl Hid for Windows {
                 let _ = HidD_FreePreparsedData(parsed);
             }
         }
-        Caps {
-            usage: caps.Usage,
-            usage_page: caps.UsagePage,
-            input_len: caps.InputReportByteLength,
-            output_len: caps.OutputReportByteLength,
-            feature_len: caps.FeatureReportByteLength,
-        }
+        caps_of(&caps)
     }
 
     fn sleep(&mut self, ms: u32) {
@@ -355,10 +403,7 @@ impl Hid for Windows {
             };
             let mut index = 0;
             loop {
-                let mut device = SP_DEVINFO_DATA {
-                    cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
-                    ..Default::default()
-                };
+                let mut device = device_info();
                 if SetupDiEnumDeviceInfo(list, index, &mut device).is_err() {
                     break;
                 }
@@ -390,16 +435,8 @@ impl Hid for Windows {
                     0,
                 )
                 .is_ok()
-                .then(|| {
-                    // The text with the NUL that ends it, as the script reads it.
-                    let units: Vec<u16> = name[..(size as usize).min(name.len())]
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|pair| u16::from_le_bytes(*pair))
-                        .collect();
-                    String::from_utf16_lossy(&units)
-                });
+                // The text with the NUL that ends it, as the script reads it.
+                .then(|| text_of(&name[..(size as usize).min(name.len())]));
                 let mut instance = [0u16; 512];
                 let _ = SetupDiGetDeviceInstanceIdW(list, &device, Some(&mut instance), None);
                 devices.push(BluetoothDevice {
@@ -414,13 +451,21 @@ impl Hid for Windows {
     }
 }
 
-// No test opens a device or writes to one. The registry is only read. The reads and writes with a time limit, which
-// no test can run against a mouse, are run for real on a pipe of Windows' own: it takes overlapped reads and writes as
-// a device does.
+// No test opens a device or writes to one. The registry is only read, and so is Windows' list of Bluetooth devices.
+// The reads and writes with a time limit, which no test can run against a mouse, are run for real on a pipe of
+// Windows' own: it takes overlapped reads and writes as a device does.
+//
+// What stays unproven without a device, because only a HID device answers these calls: that HidD_SetFeature and
+// HidD_GetFeature hand a device all of a report and take all of its answer, HidD_GetProductString's name,
+// HidD_GetPreparsedData and HidP_GetCaps filling in HIDP_CAPS, CreateFileW opening a HID device with each kind of
+// access, and the properties of a Bluetooth device that is there. What these are asked, and what is made of their
+// answers, is in battery.rs, which is tested against the script's record.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::Arc;
     use std::time::Duration;
     use windows::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
     use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE};
@@ -582,6 +627,239 @@ mod tests {
         assert!(written >= 2, "{written}");
         // The report that was given up on was not sent later: the far end reads what was taken before it, whole.
         assert_eq!(pc.read(&mut far, 5000), Some(vec![0x55; 8]));
+    }
+
+    /// Ends the test run, with a line that says why, when a test is not over in time. A call to Windows that waits
+    /// for ever can be failed in no other way: without this the tests would just never end.
+    struct Watchdog(Arc<AtomicBool>);
+
+    impl Drop for Watchdog {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn watchdog(test: &'static str) -> Watchdog {
+        const LIMIT: Duration = Duration::from_secs(60);
+        let over = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&over);
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            while !seen.load(Ordering::Relaxed) {
+                if started.elapsed() >= LIMIT {
+                    // Straight to stderr: what a test prints is kept back until it ends, and this one never does.
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "{test}: not over after {LIMIT:?}, so something waits for ever"
+                    );
+                    std::process::exit(1);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        Watchdog(over)
+    }
+
+    #[test]
+    fn a_report_that_was_given_up_on_is_never_sent_and_the_channel_still_works() {
+        let _watchdog =
+            watchdog("a_report_that_was_given_up_on_is_never_sent_and_the_channel_still_works");
+        let mut pc = Windows::new();
+        let (mut far, mut near) = pipe(&mut pc, 8, 16);
+        // Nobody reads at the far end: reports are taken until the pipe is full, and the next is given up on.
+        let mut taken = 0u8;
+        let why = loop {
+            match pc.write(&mut near, &[taken; 8]) {
+                Ok(()) => taken += 1,
+                Err(why) => break why,
+            }
+            assert!(taken < 100, "the pipe never fills up");
+        };
+        assert_eq!(why, "a device did not take a report within 1000 ms");
+        // The write was taken back, not left waiting: the far end gets the reports that were taken, whole and in
+        // order, and never the one that was given up on.
+        for report in 0..taken {
+            assert_eq!(pc.read(&mut far, 5000), Some(vec![report; 8]));
+        }
+        assert_eq!(pc.read(&mut far, 300), None);
+        // The next report goes through, and arrives where that read is still waiting.
+        assert_eq!(pc.write(&mut near, &[0xAA; 8]), Ok(()));
+        assert_eq!(pc.read(&mut far, 5000), Some(vec![0xAA; 8]));
+        assert_eq!(pc.read(&mut far, 100), None);
+    }
+
+    #[test]
+    fn a_report_that_fails_while_it_is_waited_for_is_told_as_failed() {
+        let _watchdog = watchdog("a_report_that_fails_while_it_is_waited_for_is_told_as_failed");
+        let mut pc = Windows::new();
+        // Nobody reads at the far end, so the pipe fills up, and then a report waits to be taken.
+        let (_far, mut near) = pipe(&mut pc, 8, 16);
+        // While one waits, Windows ends it with an error, as it does when a device is pulled out. Here that is
+        // another thread taking back whatever is going on at this end of the pipe, four times a second.
+        let device = near.device.0 .0 as usize;
+        let over = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&over);
+        let spoiler = std::thread::spawn(move || {
+            while !seen.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(250));
+                // SAFETY: the handle is open until the test ends, which is after this thread has.
+                let _ = unsafe { CancelIoEx(HANDLE(device as *mut _), None) };
+            }
+        });
+        let mut taken = 0;
+        let (sent, waited) = loop {
+            let before = Instant::now();
+            let sent = pc.write(&mut near, &[0x66; 8]);
+            if sent.is_err() || taken == 20 {
+                break (sent, before.elapsed());
+            }
+            taken += 1;
+        };
+        over.store(true, Ordering::Relaxed);
+        spoiler.join().expect("the thread ends");
+        // The one that was taken back is told as failed, with Windows' reason for it ("the I/O operation has been
+        // aborted") as soon as Windows has one: it is not "ok", and not the second it would be waited for.
+        let why = sent.expect_err("a report that was never taken went as sent");
+        let reason = why
+            .strip_prefix("a device did not take a report: ")
+            .unwrap_or_else(|| panic!("{why}"));
+        assert!(reason.ends_with("(0x800703E3)"), "{why}");
+        assert!(waited < Duration::from_millis(900), "{waited:?}");
+        assert!(taken >= 2, "{taken}");
+    }
+
+    #[test]
+    fn a_read_that_ends_in_an_error_gives_no_report() {
+        let _watchdog = watchdog("a_read_that_ends_in_an_error_gives_no_report");
+        let mut pc = Windows::new();
+        let (far, mut near) = pipe(&mut pc, 8, 64);
+        // A read is outstanding when the other end goes away: Windows ends it with an error, and the buffer it
+        // never filled is not taken for a report.
+        assert_eq!(pc.read(&mut near, 20), None);
+        assert!(near.pending.is_some());
+        drop(far);
+        let before = Instant::now();
+        assert_eq!(pc.read(&mut near, 5000), None);
+        assert!(near.pending.is_none());
+        // The next read can't even start, and does not wait for what will never come.
+        assert_eq!(pc.read(&mut near, 5000), None);
+        assert!(near.pending.is_none());
+        assert!(
+            before.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            before.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_report_for_a_device_that_is_gone_is_refused_at_once_with_windows_reason() {
+        let _watchdog =
+            watchdog("a_report_for_a_device_that_is_gone_is_refused_at_once_with_windows_reason");
+        let mut pc = Windows::new();
+        let (far, mut near) = pipe(&mut pc, 8, 64);
+        drop(far);
+        let before = Instant::now();
+        let why = pc
+            .write(&mut near, &[1; 8])
+            .expect_err("nobody is there to take it");
+        // Windows' own words and number for it, and not the second that a report nobody takes is waited for.
+        let reason = why
+            .strip_prefix("a device did not take a report: ")
+            .unwrap_or_else(|| panic!("{why}"));
+        assert!(reason.ends_with(')') && reason.contains("(0x8007"), "{why}");
+        assert!(
+            before.elapsed() < Duration::from_millis(u64::from(WRITE_WAIT_MS) - 100),
+            "{:?}",
+            before.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_channel_that_got_no_events_reads_and_writes_nothing() {
+        let mut pc = Windows::new();
+        // What `channel` makes when Windows has no event to give. Its device is never reached, so anything that
+        // can be closed stands in for one.
+        let mut without = Channel {
+            device: event().expect("an event"),
+            input_len: 8,
+            read_done: None,
+            write_done: None,
+            pending: None,
+        };
+        assert_eq!(
+            pc.write(&mut without, &[1; 8]),
+            Err("no event to wait for the device with".to_string())
+        );
+        assert_eq!(pc.read(&mut without, 5000), None);
+    }
+
+    #[test]
+    fn the_numbers_windows_gives_for_an_interface_go_to_the_fields_they_belong_in() {
+        let windows = HIDP_CAPS {
+            Usage: 0x0002,
+            UsagePage: 0xFF00,
+            InputReportByteLength: 21,
+            OutputReportByteLength: 20,
+            FeatureReportByteLength: 91,
+            ..Default::default()
+        };
+        assert_eq!(
+            caps_of(&windows),
+            Caps {
+                usage: 0x0002,
+                usage_page: 0xFF00,
+                input_len: 21,
+                output_len: 20,
+                feature_len: 91,
+            }
+        );
+        // As Windows lays them out: five numbers of 16 bits at the start, in this order.
+        let bytes: [u8; 64] = unsafe { std::mem::transmute(windows) };
+        assert_eq!(bytes[..10], [0x02, 0x00, 0x00, 0xFF, 21, 0, 20, 0, 91, 0]);
+        assert!(bytes[10..].iter().all(|&byte| byte == 0));
+        assert_eq!(caps_of(&HIDP_CAPS::default()), Caps::default());
+    }
+
+    #[test]
+    fn a_device_info_says_how_long_it_is() {
+        let info = device_info();
+        assert_eq!(info.cbSize as usize, std::mem::size_of::<SP_DEVINFO_DATA>());
+        // 64-bit Windows, which is all the exe is built for: setupapi.h's 32 bytes.
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(info.cbSize, 32);
+        assert_eq!((info.DevInst, info.Reserved), (0, 0));
+    }
+
+    #[test]
+    fn a_propertys_bytes_are_utf16_with_the_low_byte_first() {
+        // "Pulsar X2" and the NUL that ends it, as SetupDiGetDeviceProperty hands out a name.
+        let bytes: Vec<u8> = "Pulsar X2\0"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(bytes[..4], [b'P', 0, b'u', 0]);
+        assert_eq!(text_of(&bytes), "Pulsar X2\0");
+        assert_eq!(
+            text_of(&[0x3A, 0x26, 0x3D, 0xD8, 0x00, 0xDE]),
+            "\u{263A}\u{1F600}"
+        );
+        // A byte that is left over is dropped, and half a pair becomes the replacement character.
+        assert_eq!(text_of(&[b'A', 0, b'B']), "A");
+        assert_eq!(text_of(&[0x3D, 0xD8]), "\u{FFFD}");
+        assert_eq!(text_of(&[]), "");
+    }
+
+    #[test]
+    fn the_bluetooth_devices_can_be_asked_for_on_any_pc() {
+        let _watchdog = watchdog("the_bluetooth_devices_can_be_asked_for_on_any_pc");
+        let mut pc = Windows::new();
+        // None on a PC without Bluetooth. Where there are some, each has the id its address is read from.
+        for device in pc.bluetooth() {
+            assert!(
+                !device.instance_id.is_empty() && !device.instance_id.contains('\0'),
+                "{device:?}"
+            );
+        }
     }
 
     #[test]

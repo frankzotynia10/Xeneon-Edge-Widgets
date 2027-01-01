@@ -24,8 +24,6 @@ windows = { version = "0.101", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
-    # For the tests only: a pipe stands in for a device there.
-    "Win32_System_Pipes",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Variant",
@@ -34,6 +32,10 @@ windows = { version = "0.101", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# For the tests only: a pipe stands in for a device there (hid.rs).
+[dev-dependencies]
+windows = { version = "0.101", features = ["Win32_System_Pipes"] }
 
 [profile.release]
 opt-level = "s"

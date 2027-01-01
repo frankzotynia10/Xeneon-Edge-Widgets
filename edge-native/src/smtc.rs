@@ -1,7 +1,8 @@
 // edge-native smtc [--app-match <names>]
 // Bridge to Windows' media session API (SMTC) for the Apple Music Edge helper, like apple-music-edge/helper/smtc.ps1.
 // Writes one JSON line to stdout whenever the player's session changes.
-// Reads commands from stdin, one per line: play, pause, toggle, next, prev, seek <seconds>.
+// Reads commands from stdin, one per line: play, pause, toggle, next, prev, seek <seconds>, shuffle on|off,
+// repeat off|one|all.
 //
 // The thread that calls run() owns all state and makes every WinRT call. Windows' change events and the stdin
 // reader only put a message in its channel, so nothing is shared and nothing needs a lock.
@@ -27,6 +28,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
 };
+use windows::Media::MediaPlaybackAutoRepeatMode;
 use windows::Storage::Streams::{
     DataReader, IInputStream, IRandomAccessStreamReference, IRandomAccessStreamWithContentType,
     InMemoryRandomAccessStream,
@@ -93,6 +95,45 @@ fn app_matches(names: &[String], app: &str) -> bool {
     names.iter().any(|name| app.contains(&name.to_lowercase()))
 }
 
+/// What a player does at the end of a track or of the list.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Repeat {
+    Off,
+    /// The same track again.
+    One,
+    /// The whole list again.
+    All,
+}
+
+impl Repeat {
+    /// The word in a state line and in a command.
+    fn name(self) -> &'static str {
+        match self {
+            Repeat::Off => "off",
+            Repeat::One => "one",
+            Repeat::All => "all",
+        }
+    }
+
+    /// From Windows' MediaPlaybackAutoRepeatMode. None for a value Windows has no name for.
+    fn from_mode(mode: i32) -> Option<Self> {
+        match MediaPlaybackAutoRepeatMode(mode) {
+            MediaPlaybackAutoRepeatMode::None => Some(Repeat::Off),
+            MediaPlaybackAutoRepeatMode::Track => Some(Repeat::One),
+            MediaPlaybackAutoRepeatMode::List => Some(Repeat::All),
+            _ => None,
+        }
+    }
+
+    fn mode(self) -> MediaPlaybackAutoRepeatMode {
+        match self {
+            Repeat::Off => MediaPlaybackAutoRepeatMode::None,
+            Repeat::One => MediaPlaybackAutoRepeatMode::Track,
+            Repeat::All => MediaPlaybackAutoRepeatMode::List,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum PlayerCommand {
     Play,
@@ -102,9 +143,13 @@ enum PlayerCommand {
     Prev,
     /// The position to go to, in Windows' 100 ns ticks.
     Seek(i64),
+    /// Shuffle on or off. Never "the other one": a line that comes twice, or late, must not flip it back.
+    Shuffle(bool),
+    Repeat(Repeat),
 }
 
-/// A line from stdin. None when it is not a command (such a line is ignored), Err for a seek without a usable number.
+/// A line from stdin. None when it is not a command (such a line is ignored), Err for a seek without a usable
+/// number and for a shuffle or repeat without one of its words.
 fn parse_command(line: &str) -> Option<Result<PlayerCommand, String>> {
     let line = line.trim();
     let (verb, argument) = line.split_once(' ').unwrap_or((line, ""));
@@ -115,8 +160,40 @@ fn parse_command(line: &str) -> Option<Result<PlayerCommand, String>> {
         "next" => PlayerCommand::Next,
         "prev" => PlayerCommand::Prev,
         "seek" => return Some(seek_ticks(argument).map(PlayerCommand::Seek)),
+        "shuffle" => return Some(shuffle_target(argument).map(PlayerCommand::Shuffle)),
+        "repeat" => return Some(repeat_target(argument).map(PlayerCommand::Repeat)),
         _ => return None,
     }))
+}
+
+/// "on" or "off", in any case.
+fn shuffle_target(argument: &str) -> Result<bool, String> {
+    let argument = argument.trim();
+    match argument.to_ascii_lowercase().as_str() {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(format!("\"{argument}\" is not on or off")),
+    }
+}
+
+/// "off", "one" or "all", in any case.
+fn repeat_target(argument: &str) -> Result<Repeat, String> {
+    let argument = argument.trim();
+    match argument.to_ascii_lowercase().as_str() {
+        "off" => Ok(Repeat::Off),
+        "one" => Ok(Repeat::One),
+        "all" => Ok(Repeat::All),
+        _ => Err(format!("\"{argument}\" is not off, one or all")),
+    }
+}
+
+/// Whether a player saying no to the command goes to the log. Not for the buttons that are pressed all the time:
+/// a player says no to "next" on its last track.
+fn refusal_is_reported(command: PlayerCommand) -> bool {
+    matches!(
+        command,
+        PlayerCommand::Seek(_) | PlayerCommand::Shuffle(_) | PlayerCommand::Repeat(_)
+    )
 }
 
 /// Seconds, written with "." as the decimal point, as 100 ns ticks.
@@ -143,6 +220,14 @@ struct Playing {
     status: i32,
     can_next: bool,
     can_prev: bool,
+    /// Whether the player lets shuffle be changed through Windows' media controls.
+    can_shuffle: bool,
+    /// The same for repeat.
+    can_repeat: bool,
+    /// None when the player doesn't say.
+    shuffle: Option<bool>,
+    /// None when the player doesn't say.
+    repeat: Option<Repeat>,
     /// 100 ns ticks.
     position: i64,
     /// 100 ns ticks: the end of the timeline minus its start.
@@ -205,6 +290,15 @@ fn state_line(playing: Option<&Playing>, art: ArtField) -> String {
         seconds(p.position),
         seconds(p.duration),
         p.updated_at
+    ));
+    // null where the player doesn't say.
+    let shuffle = p.shuffle.map_or("null".to_string(), |on| on.to_string());
+    let repeat = p.repeat.map_or("null".to_string(), |repeat| {
+        format!("\"{}\"", repeat.name())
+    });
+    line.push_str(&format!(
+        ",\"canShuffle\":{},\"canRepeat\":{},\"shuffle\":{shuffle},\"repeat\":{repeat}",
+        p.can_shuffle, p.can_repeat
     ));
     match art {
         ArtField::Unchanged => {}
@@ -685,8 +779,12 @@ impl Bridge {
                 PlayerCommand::Next => session.TrySkipNextAsync(),
                 PlayerCommand::Prev => session.TrySkipPreviousAsync(),
                 PlayerCommand::Seek(ticks) => session.TryChangePlaybackPositionAsync(ticks),
+                PlayerCommand::Shuffle(on) => session.TryChangeShuffleActiveAsync(on),
+                PlayerCommand::Repeat(repeat) => {
+                    session.TryChangeAutoRepeatModeAsync(repeat.mode())
+                }
             })?;
-            if !accepted && matches!(command, PlayerCommand::Seek(_)) {
+            if !accepted && refusal_is_reported(command) {
                 return Err(Failure("the player refused it".into()));
             }
             Ok(())
@@ -727,6 +825,18 @@ impl Bridge {
             status: playback.PlaybackStatus()?.0,
             can_next: controls.IsNextEnabled()?,
             can_prev: controls.IsPreviousEnabled()?,
+            can_shuffle: controls.IsShuffleEnabled()?,
+            can_repeat: controls.IsRepeatEnabled()?,
+            // A player that doesn't say hands over nothing, which comes through as an error.
+            shuffle: playback
+                .IsShuffleActive()
+                .and_then(|shuffle| shuffle.Value())
+                .ok(),
+            repeat: playback
+                .AutoRepeatMode()
+                .and_then(|mode| mode.Value())
+                .ok()
+                .and_then(|mode| Repeat::from_mode(mode.0)),
             position: timeline.Position()?.duration,
             duration: timeline
                 .EndTime()?
@@ -931,6 +1041,94 @@ mod tests {
     }
 
     #[test]
+    fn shuffle_and_repeat_commands_name_what_to_change_to() {
+        assert_eq!(
+            parse_command("shuffle on"),
+            Some(Ok(PlayerCommand::Shuffle(true)))
+        );
+        assert_eq!(
+            parse_command("shuffle off"),
+            Some(Ok(PlayerCommand::Shuffle(false)))
+        );
+        assert_eq!(
+            parse_command("repeat off"),
+            Some(Ok(PlayerCommand::Repeat(Repeat::Off)))
+        );
+        assert_eq!(
+            parse_command("repeat one"),
+            Some(Ok(PlayerCommand::Repeat(Repeat::One)))
+        );
+        assert_eq!(
+            parse_command("repeat all"),
+            Some(Ok(PlayerCommand::Repeat(Repeat::All)))
+        );
+        // With a line ending, more spaces and in any case, like the other commands.
+        assert_eq!(
+            parse_command("Shuffle  ON \r\n"),
+            Some(Ok(PlayerCommand::Shuffle(true)))
+        );
+        assert_eq!(
+            parse_command("  REPEAT All\n"),
+            Some(Ok(PlayerCommand::Repeat(Repeat::All)))
+        );
+    }
+
+    #[test]
+    fn shuffle_or_repeat_without_one_of_its_words_is_a_failed_command() {
+        for bad in [
+            "", "toggle", "1", "0", "true", "yes", "on off", "onn", "all", "one",
+        ] {
+            let parsed = parse_command(&format!("shuffle {bad}"));
+            assert!(matches!(parsed, Some(Err(_))), "{bad:?}: {parsed:?}");
+        }
+        for bad in [
+            "", "toggle", "on", "track", "list", "none", "2", "one all", "al",
+        ] {
+            let parsed = parse_command(&format!("repeat {bad}"));
+            assert!(matches!(parsed, Some(Err(_))), "{bad:?}: {parsed:?}");
+        }
+        assert!(matches!(parse_command("shuffle"), Some(Err(_))));
+        assert!(matches!(parse_command("repeat"), Some(Err(_))));
+        // Another word that only begins like one is not a command at all.
+        assert_eq!(parse_command("shuffled on"), None);
+        assert_eq!(parse_command("repeats all"), None);
+    }
+
+    #[test]
+    fn repeat_modes_are_windows_own() {
+        assert_eq!(Repeat::from_mode(0), Some(Repeat::Off));
+        assert_eq!(Repeat::from_mode(1), Some(Repeat::One));
+        assert_eq!(Repeat::from_mode(2), Some(Repeat::All));
+        assert_eq!(Repeat::from_mode(3), None);
+        assert_eq!(Repeat::from_mode(-1), None);
+        for repeat in [Repeat::Off, Repeat::One, Repeat::All] {
+            assert_eq!(Repeat::from_mode(repeat.mode().0), Some(repeat));
+        }
+        assert_eq!(Repeat::One.mode(), MediaPlaybackAutoRepeatMode::Track);
+        assert_eq!(Repeat::All.mode(), MediaPlaybackAutoRepeatMode::List);
+        assert_eq!(
+            [Repeat::Off, Repeat::One, Repeat::All].map(Repeat::name),
+            ["off", "one", "all"]
+        );
+    }
+
+    #[test]
+    fn a_refused_seek_shuffle_or_repeat_is_reported() {
+        assert!(refusal_is_reported(PlayerCommand::Seek(0)));
+        assert!(refusal_is_reported(PlayerCommand::Shuffle(true)));
+        assert!(refusal_is_reported(PlayerCommand::Repeat(Repeat::Off)));
+        for quiet in [
+            PlayerCommand::Play,
+            PlayerCommand::Pause,
+            PlayerCommand::Toggle,
+            PlayerCommand::Next,
+            PlayerCommand::Prev,
+        ] {
+            assert!(!refusal_is_reported(quiet), "{quiet:?}");
+        }
+    }
+
+    #[test]
     fn a_command_comes_with_its_line_ending_and_in_any_case() {
         assert_eq!(parse_command("toggle\r\n"), Some(Ok(PlayerCommand::Toggle)));
         assert_eq!(parse_command("  next \n"), Some(Ok(PlayerCommand::Next)));
@@ -987,6 +1185,10 @@ mod tests {
             status: 4,
             can_next: true,
             can_prev: false,
+            can_shuffle: false,
+            can_repeat: false,
+            shuffle: None,
+            repeat: None,
             position: 305_000_000,
             duration: 1_800_000_000,
             updated_at: 1_798_720_000_123,
@@ -1014,9 +1216,119 @@ mod tests {
                 r#"{"type":"state","active":true,"app":"MSEdge","title":"First \"Song\" – naïve","#,
                 r#""artist":"Test Artist","album":"Album One","status":"Playing","#,
                 r#""trackKey":"First \"Song\" – naïve|Test Artist|Album One","#,
-                r#""canNext":true,"canPrev":false,"position":30.5,"duration":180,"updatedAt":1798720000123}"#
+                r#""canNext":true,"canPrev":false,"position":30.5,"duration":180,"updatedAt":1798720000123,"#,
+                r#""canShuffle":false,"canRepeat":false,"shuffle":null,"repeat":null}"#
             )
         );
+    }
+
+    /// The end of a state line, from "canShuffle" on.
+    fn modes_of(line: &str) -> &str {
+        let from = line.find(",\"canShuffle\"").expect("no canShuffle");
+        &line[from..]
+    }
+
+    #[test]
+    fn the_line_says_whether_shuffle_and_repeat_can_be_changed() {
+        for (can_shuffle, can_repeat) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let mut p = playing();
+            p.can_shuffle = can_shuffle;
+            p.can_repeat = can_repeat;
+            assert_eq!(
+                modes_of(&state_line(Some(&p), ArtField::Unchanged)),
+                format!(
+                    ",\"canShuffle\":{can_shuffle},\"canRepeat\":{can_repeat},\"shuffle\":null,\"repeat\":null}}"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn the_line_says_shuffle_and_repeat_or_null_when_the_player_does_not() {
+        let shuffles = [(None, "null"), (Some(false), "false"), (Some(true), "true")];
+        let repeats = [
+            (None, "null"),
+            (Some(Repeat::Off), "\"off\""),
+            (Some(Repeat::One), "\"one\""),
+            (Some(Repeat::All), "\"all\""),
+        ];
+        for (shuffle, shuffle_text) in shuffles {
+            for (repeat, repeat_text) in repeats {
+                let mut p = playing();
+                p.can_shuffle = true;
+                p.can_repeat = true;
+                p.shuffle = shuffle;
+                p.repeat = repeat;
+                assert_eq!(
+                    modes_of(&state_line(Some(&p), ArtField::Unchanged)),
+                    format!(
+                        ",\"canShuffle\":true,\"canRepeat\":true,\"shuffle\":{shuffle_text},\"repeat\":{repeat_text}}}"
+                    )
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_artwork_comes_after_shuffle_and_repeat() {
+        let mut p = playing();
+        p.shuffle = Some(true);
+        p.repeat = Some(Repeat::One);
+        assert!(state_line(Some(&p), ArtField::None)
+            .ends_with(",\"shuffle\":true,\"repeat\":\"one\",\"art\":null}"));
+    }
+
+    #[test]
+    fn a_change_in_shuffle_or_repeat_goes_out() {
+        let before = state_line(Some(&playing()), ArtField::Unchanged);
+        let changes: [fn(&mut Playing); 8] = [
+            |p| p.can_shuffle = true,
+            |p| p.can_repeat = true,
+            |p| p.shuffle = Some(false),
+            |p| p.shuffle = Some(true),
+            |p| p.repeat = Some(Repeat::Off),
+            |p| p.repeat = Some(Repeat::One),
+            |p| p.repeat = Some(Repeat::All),
+            |p| {
+                p.can_shuffle = true;
+                p.shuffle = Some(true);
+            },
+        ];
+        for (index, change) in changes.iter().enumerate() {
+            let mut changed = playing();
+            change(&mut changed);
+            assert!(
+                should_send(
+                    Some(&before),
+                    &state_line(Some(&changed), ArtField::Unchanged),
+                    false
+                ),
+                "change {index}"
+            );
+        }
+        // And from one value to another, and back to not saying.
+        let mut on = playing();
+        on.shuffle = Some(true);
+        on.repeat = Some(Repeat::All);
+        let on_line = state_line(Some(&on), ArtField::Unchanged);
+        assert!(!should_send(Some(&on_line), &on_line, false));
+        let mut off = on.clone();
+        off.shuffle = Some(false);
+        assert!(should_send(
+            Some(&on_line),
+            &state_line(Some(&off), ArtField::Unchanged),
+            false
+        ));
+        let mut one = on.clone();
+        one.repeat = Some(Repeat::One);
+        assert!(should_send(
+            Some(&on_line),
+            &state_line(Some(&one), ArtField::Unchanged),
+            false
+        ));
+        assert!(should_send(Some(&on_line), &before, false));
     }
 
     #[test]

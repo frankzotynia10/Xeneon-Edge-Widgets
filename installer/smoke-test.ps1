@@ -113,6 +113,9 @@ public static class Win {
   // Which comes first, front to back: the dashboard or the taskbar?
   public static string First(string title) { IntPtr bar = FindWindow("Shell_TrayWnd", null), w = FindWindow(null, title); if (bar == IntPtr.Zero || w == IntPtr.Zero) return "missing";
     int i = 0; for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && i++ < 5000; h = GetWindow(h, 2)) { if (h == w) return "dashboard"; if (h == bar) return "taskbar"; } return "missing"; }
+  // And of the sleep cover and the dashboard?
+  public static string Front(string cover, string title) { IntPtr c = FindWindow(cover, null), w = FindWindow(null, title); if (c == IntPtr.Zero || w == IntPtr.Zero || !IsWindowVisible(c)) return "missing";
+    int i = 0; for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && i++ < 5000; h = GetWindow(h, 2)) { if (h == c) return "cover"; if (h == w) return "dashboard"; } return "missing"; }
 }
 '@
 # 80 = tool window; 40000 = forced onto the taskbar
@@ -142,6 +145,13 @@ $covers = @(Get-Cover)
 $null = Get-Api http://127.0.0.1:6792/sleep; $null = Wait-For { (Get-Cover) -eq 'True True' } 10; $covers += Get-Cover
 $null = Get-Api http://127.0.0.1:6792/wake; $null = Wait-For { (Get-Cover) -eq 'False False' } 10; $covers += Get-Cover
 Check "Sleep cover goes on and off on a $($screen.Width)x$($screen.Height) screen (says so and is there: $($covers -join ', '))" (($covers -join ', ') -eq 'False False, True True, False False')
+# And it stays there: the dashboard puts itself in front every half second, because of the taskbar, but not now. It may take
+# the dashboard a moment to notice. Once the cover is off, the dashboard has to be back in front of the taskbar.
+$null = Get-Api http://127.0.0.1:6792/sleep; $null = Wait-For { (Get-Cover) -eq 'True True' } 10; Start-Sleep 1
+$front = @(1..30 | ForEach-Object { [Win]::Front('EdgeNativeSleepCover', 'Edge dashboard'); Start-Sleep -Milliseconds 100 } | Group-Object | ForEach-Object { "$($_.Name) $($_.Count)x" })
+$null = Get-Api http://127.0.0.1:6792/wake; $null = Wait-For { (Get-Cover) -eq 'False False' } 10
+[Win]::Focus([Win]::FindWindow('Shell_TrayWnd', $null)); Start-Sleep 2; $after = [Win]::First('Edge dashboard')
+Check "Sleep cover stays in front of the dashboard (in front: $($front -join ', '); once it is off, of the taskbar: $after)" ("$front" -eq 'cover 30x' -and $after -eq 'dashboard')
 # What Windows sends the window for its hotkey, a tap (WM_LBUTTONDOWN) and Escape (WM_KEYDOWN).
 $covers = @()
 foreach ($off in @(0x0201, 1), @(0x0100, 0x1B)) {

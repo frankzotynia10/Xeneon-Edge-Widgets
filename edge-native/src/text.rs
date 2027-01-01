@@ -1,4 +1,5 @@
-// Hand-written text helpers for the media bridge's output: JSON strings, base64 and seconds with two decimals.
+// Hand-written text helpers: JSON strings, base64 and seconds with two decimals for the media bridge's output, and
+// upper and lower case the way .NET's ordinal comparisons see it for the Deck's key sender.
 // Pure: nothing here calls Windows.
 
 /// Appends `text` to `out` as a JSON string, quotes included. `"`, `\` and control characters are escaped, and so
@@ -67,6 +68,31 @@ pub fn seconds(ticks: i64) -> String {
     }
 }
 
+/// A character in upper case, one character for one: what .NET compares by when it ignores case without a language
+/// (StringComparison.OrdinalIgnoreCase) and what ToUpperInvariant gives. A character whose upper case is more than
+/// one character (the German sharp s) stays as it is.
+pub fn upper(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
+}
+
+/// A character in lower case, one character for one, as ToLowerInvariant gives it.
+pub fn lower(c: char) -> char {
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
+}
+
+/// Whether two texts are the same when upper and lower case do not count.
+pub fn same_ignoring_case(a: &str, b: &str) -> bool {
+    a.chars().map(upper).eq(b.chars().map(upper))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,6 +101,22 @@ mod tests {
         let mut out = String::new();
         push_json_string(&mut out, text);
         out
+    }
+
+    #[test]
+    fn case_is_ignored_one_character_for_one() {
+        assert!(same_ignoring_case("Discord", "discord"));
+        assert!(same_ignoring_case("WOW", "wow"));
+        assert!(same_ignoring_case("Éclair", "éCLAIR"));
+        assert!(same_ignoring_case("", ""));
+        assert!(!same_ignoring_case("Discord", "Discord2"));
+        assert!(!same_ignoring_case("Discord", "Discor"));
+        assert!(!same_ignoring_case("a b", "a_b"));
+        // One character never becomes two: a sharp s is not "SS".
+        assert!(!same_ignoring_case("straße", "STRASSE"));
+        assert!(same_ignoring_case("straße", "STRAßE"));
+        assert_eq!("c2B3ß".chars().map(upper).collect::<String>(), "C2B3ß");
+        assert_eq!("C2B3F1".chars().map(lower).collect::<String>(), "c2b3f1");
     }
 
     #[test]

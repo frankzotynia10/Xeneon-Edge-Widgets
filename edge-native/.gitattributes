@@ -1,3 +1,4 @@
 # The harness writes this file with LF. Kept that way in every checkout, so that running the harness again
 # shows no change unless the vectors did change.
 testdata/audio-golden.txt text eol=lf
+testdata/deck-golden.txt text eol=lf

@@ -32,7 +32,7 @@ process.on('unhandledRejection', e => log('Unhandled rejection:', e));
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
-const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fallback; } };
+const { readJson } = require('./json-file');   // prefs.json as deck.js reads it: also when it was saved with a byte order mark
 const prefs = () => ({ mouseLock: layoutCfg().mouseLock !== false, ...readJson(PREFS, {}) });
 function setPref(key, value) { const p = readJson(PREFS, {}); p[key] = value; fs.writeFileSync(PREFS, JSON.stringify(p, null, 2) + '\n'); }
 

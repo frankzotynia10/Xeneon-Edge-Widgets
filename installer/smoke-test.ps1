@@ -60,6 +60,8 @@ Check "native helper ships and runs ($nativeVersion)" ($nativeVersion -and $LAST
 $musicLog = "$app\apple-music-edge\helper\helper.log"
 Check 'Apple Music media bridge started with the native helper' (Wait-For { try { (Test-Path $musicLog) -and [bool](Select-String -Path $musicLog -Pattern 'Started media bridge \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 Check 'Apple Music audio bridge started with the native helper' (Wait-For { try { (Test-Path $musicLog) -and [bool](Select-String -Path $musicLog -Pattern 'Started audio bridge \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
+$dashLog = "$app\edge-dashboard\dashboard.log"
+Check 'Deck key sender started with the native helper' (Wait-For { try { (Test-Path $dashLog) -and [bool](Select-String -Path $dashLog -Pattern 'Started deck key sender \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -117,4 +119,7 @@ Check 'uninstall keeps your files' (Test-Path "$app\edge-dashboard\layout.json")
 # For information only: what ran Apple Music's media and audio bridges, and what they said.
 '--- media and audio bridge (apple-music-edge helper.log)'
 try { if (Test-Path $musicLog) { Select-String -Path $musicLog -Pattern 'media bridge|audio bridge|bridge:|audio:' | Select-Object -First 60 | ForEach-Object { $_.Line } } else { 'no helper.log' } } catch { "could not read it: $_" }
+# And what ran the Deck's key sender, and what it said.
+'--- deck key sender (dashboard.log)'
+try { if (Test-Path $dashLog) { Select-String -Path $dashLog -Pattern 'deck key sender|Deck key' | Select-Object -First 60 | ForEach-Object { $_.Line } } else { 'no dashboard.log' } } catch { "could not read it: $_" }
 if ($failed) { throw "$failed check(s) failed" }

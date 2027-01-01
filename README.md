@@ -106,7 +106,7 @@ A widget can't start programs or read other apps on its own. So one Node process
 | Homelab | 6796 |
 
 - **Watchdog:** a scheduled task starts the helper at login and restarts it if it stops.
-- **Native helper:** `edge-native.exe`, a small Rust program, presses the Discord Go Live keybind and, for Apple Music, reads now playing and runs the visualizer and volume. Its media bridge takes about 3 MB of memory where the PowerShell script it replaced took about 100. The scripts are still there: the helper switches to them by itself if the exe is missing or won't run.
+- **Native helper:** `edge-native.exe`, a small Rust program, presses the Discord Go Live keybind, reads now playing and runs the visualizer and volume for Apple Music, and is the Edge dashboard's key sender for the Deck (keys, volumes, the app in front, mouse batteries). Its media bridge takes about 3 MB of memory where the PowerShell script it replaced took about 100, and the key sender about 2 MB where its script took 60 and more. The scripts are still there: the helper and the dashboard switch to them by themselves if the exe is missing or won't run.
 - **Sleep cover:** the helper also provides an Edge "sleep cover", a dimmed wallpaper you toggle from a hotkey or Stream Deck. See [edge-helper/README.md](edge-helper/README.md).
 
 Folder layout: `widget/` is the iCUE widget source (HTML, manifest, translations) and `helper/` is that widget's part of the helper. Rebuild a package with `icuewidget package widget` in the widget's folder. For the App Launcher, edit `widget-src/` and run `node build.js`. `edge-native/` is the native helper's source; the installer ships it built, and in a checkout it's optional (`cargo build --release` in that folder).

@@ -1,16 +1,17 @@
 // edge-native.exe, the small native program in ../edge-native: where it is, whether it or a PowerShell script runs
-// Apple Music's media bridge and its audio bridge, and keeping those running. Shared by the helpers that use the exe.
+// Apple Music's media bridge, its audio bridge and the Deck's key sender, and keeping those running. Shared by the
+// helpers and the dashboard, which use the exe.
 'use strict';
 const path = require('path');
 
-// dir is a helper's own folder (<root>/<widget>-edge/helper).
+// dir is a helper's own folder (<root>/<widget>-edge/helper), two folders below the root. The dashboard's folder
+// (<root>/edge-dashboard) is one below, and says so with toRoot.
 // The installer puts the exe in <install root>/edge-native; in a checkout it's where cargo builds it.
-function findNative(dir, exists) {
-  const home = path.join(dir, '..', '..', 'edge-native');
+function findNative(dir, exists, toRoot = ['..', '..']) {
+  const home = path.join(dir, ...toRoot, 'edge-native');
   return [path.join(home, 'edge-native.exe'), path.join(home, 'target', 'release', 'edge-native.exe')].find(p => exists(p)) || null;
 }
 
-const RESTART_MS = 3000;     // a bridge that stopped is started again after this long
 const RELAUNCH_MS = 30000;   // a script that could not even be launched is tried again after this long
 const SHORT_RUN_MS = 10000;  // an exe that stops sooner than this didn't really run
 const SHORT_RUNS = 3;        // this many of those in a row, and the script takes over
@@ -21,7 +22,18 @@ function isPlainNames(match) {
   return typeof match === 'string' && /^[A-Za-z0-9 _-]+(\|[A-Za-z0-9 _-]+)*$/.test(match);
 }
 
-// What tells the two bridges apart. Everything else (the rules for choosing, the restarts, the log lines) is the same.
+// What a helper's bridge is, whichever it is.
+//   toRoot     from the folder the script is in (dir) to the root, where edge-native/ is
+//   host       what has to restart before an exe that lost its place gets another go
+//   shell      PowerShell's own switches, before -File and the script
+//   restartMs  a bridge that stopped is started again after this long
+//   stopped    the log line for that
+const HELPERS = {
+  toRoot: ['..', '..'], host: 'helper', shell: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'], restartMs: 3000,
+  stopped: (bridge, code) => `${bridge.title} exited (code ${code}), restarting in ${bridge.restartMs / 1000}s`
+};
+
+// What tells the bridges apart. Everything else (the rules for choosing, the restarts, the other log lines) is the same.
 //   own        the options only this bridge takes
 //   scriptArgs what the script is started with, after its path
 //   exeArgs    what edge-native is started with
@@ -29,14 +41,14 @@ function isPlainNames(match) {
 const BRIDGES = {
   // Now playing: edge-native smtc, or smtc.ps1.
   media: {
-    title: 'Media bridge', name: 'media bridge', chooser: 'mediaBridgeChooser', runner: 'mediaBridge', script: 'smtc.ps1', own: ['appMatch'],
+    ...HELPERS, title: 'Media bridge', name: 'media bridge', chooser: 'mediaBridgeChooser', runner: 'mediaBridge', script: 'smtc.ps1', own: ['appMatch'],
     scriptArgs: o => ['-AppMatch', o.appMatch],
     exeArgs: o => ['smtc', '--app-match', o.appMatch],
     exeCannot: o => (isPlainNames(o.appMatch) ? null : `appMatch ${JSON.stringify(o.appMatch)} is not a plain list of names`)
   },
   // Visualizer and volume: edge-native audio, or audio.ps1. The exe takes 1 to 256 bars.
   audio: {
-    title: 'Audio bridge', name: 'audio bridge', chooser: 'audioBridgeChooser', runner: 'audioBridge', script: 'audio.ps1', own: ['bands', 'processMatch'],
+    ...HELPERS, title: 'Audio bridge', name: 'audio bridge', chooser: 'audioBridgeChooser', runner: 'audioBridge', script: 'audio.ps1', own: ['bands', 'processMatch'],
     scriptArgs: o => ['-Bands', String(o.bands), '-ProcessMatch', o.processMatch],
     exeArgs: o => ['audio', '--bands', String(o.bands), '--process-match', o.processMatch],
     exeCannot: o => {
@@ -44,11 +56,22 @@ const BRIDGES = {
       if (!(Number.isInteger(o.bands) && o.bands >= 1 && o.bands <= 256)) return `bands ${JSON.stringify(o.bands)} is not a whole number from 1 to 256`;
       return null;
     }
+  },
+  // The Deck's keys, volumes, batteries and the app in front: edge-native deck, or deck-keys.ps1. It is the
+  // dashboard's, not a helper's: started, restarted and logged as the dashboard always did with the script.
+  deck: {
+    title: 'Deck key sender', name: 'deck key sender', chooser: 'deckBridgeChooser', runner: 'deckBridge', script: 'deck-keys.ps1', own: [],
+    toRoot: ['..'], host: 'dashboard', shell: ['-NoProfile', '-ExecutionPolicy', 'Bypass'], restartMs: 2000,
+    stopped: (bridge, code) => `${bridge.title} stopped (${code}), restarting`,
+    scriptArgs: () => [],
+    exeArgs: () => ['deck'],
+    exeCannot: () => null
   }
 };
 
 // Every option has to be handed in under its own name: a misspelled or forgotten one must not go unnoticed.
-// Without `native`, "native": false in config.json would quietly be ignored and the exe used anyway.
+// Without `native`, "native": false in config.json (prefs.json for the dashboard) would quietly be ignored and the
+// exe used anyway.
 function checkOptions(bridge, options) {
   const unknown = Object.keys(options).find(k => !['dir', 'native', ...bridge.own, 'exists', 'log', 'stopping', 'now'].includes(k));
   if (unknown) throw new TypeError(`${bridge.chooser}: unknown option "${unknown}"`);
@@ -63,19 +86,19 @@ function checkOptions(bridge, options) {
 //   launchFailed(run, error) -> the run never started: a run to spawn right away in its place, or how many ms to
 //                               wait before asking next() again, or null while the helper is stopping
 //   exited(run, code)        -> the run stopped: how many ms to wait before asking next() again, or null
-// Everything that touches the PC is handed in, so tests can fake it: dir (the helper's folder), native
-// (config.native), the bridge's own options, exists (is there a file at this path), log, stopping (is the helper
-// shutting down).
+// Everything that touches the PC is handed in, so tests can fake it: dir (the helper's folder, or the dashboard's:
+// where the script is), native (config.native), the bridge's own options, exists (is there a file at this path), log,
+// stopping (is the helper shutting down).
 function bridgeChooser(bridge, options) {
   checkOptions(bridge, options);
   const { dir, native, exists, log, stopping, now = Date.now } = options;
-  let scriptOnly = native === false;  // once true, it stays true until the helper restarts
+  let scriptOnly = native === false;  // once true, it stays true until the helper (or the dashboard) restarts
   let shortRuns = 0;
 
-  // Exactly what the helper ran before there was an exe.
+  // Exactly what ran before there was an exe.
   const script = () => ({
     via: 'powershell', file: 'powershell.exe',
-    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, bridge.script), ...bridge.scriptArgs(options)],
+    args: [...bridge.shell, '-File', path.join(dir, bridge.script), ...bridge.scriptArgs(options)],
     startedAt: now()
   });
 
@@ -87,7 +110,7 @@ function bridgeChooser(bridge, options) {
       log(`${bridge.title}: ${cannot}, so PowerShell (${bridge.script}) runs it instead of edge-native`);
     }
     // Looked for at every start, so an exe that gets built or installed later is picked up.
-    const exe = scriptOnly ? null : findNative(dir, exists);
+    const exe = scriptOnly ? null : findNative(dir, exists, bridge.toRoot);
     if (!exe) return script();
     return { via: 'edge-native', file: exe, args: bridge.exeArgs(options), startedAt: now() };
   }
@@ -98,7 +121,8 @@ function bridgeChooser(bridge, options) {
         log(`${bridge.title} failed to launch via ${run.via}:`, error.message);
         return null;
       }
-      // There is nothing else to run it with. One line per try, so two a minute at most.
+      // There is nothing else to run it with. One line per try: two a minute from the waiting, and one more for
+      // each start() the dashboard calls in between (runBridge).
       log(`${bridge.title} failed to launch via ${run.via}, trying again in ${RELAUNCH_MS / 1000}s:`, error.message);
       return RELAUNCH_MS;
     }
@@ -113,16 +137,16 @@ function bridgeChooser(bridge, options) {
 
   function exited(run, code) {
     if (stopping()) return null;
-    log(`${bridge.title} exited (code ${code}), restarting in ${RESTART_MS / 1000}s`);
+    log(bridge.stopped(bridge, code));
     // Only the exe is counted, and only until it has lost its place: the script is restarted for as long as it takes.
     if (run.via === 'edge-native' && !scriptOnly) {
       shortRuns = now() - run.startedAt < SHORT_RUN_MS ? shortRuns + 1 : 0;
       if (shortRuns >= SHORT_RUNS) {
         scriptOnly = true;
-        log(`${bridge.title}: edge-native stopped within ${SHORT_RUN_MS / 1000}s of starting, ${SHORT_RUNS} times in a row. PowerShell (${bridge.script}) runs it from here on, until the helper restarts`);
+        log(`${bridge.title}: edge-native stopped within ${SHORT_RUN_MS / 1000}s of starting, ${SHORT_RUNS} times in a row. PowerShell (${bridge.script}) runs it from here on, until the ${bridge.host} restarts`);
       }
     }
-    return RESTART_MS;
+    return bridge.restartMs;
   }
 
   return { next, launchFailed, exited };
@@ -150,14 +174,33 @@ function dropFailedWrites(child, lost) {
 //   started    called with every child process that started, for the helper to read its output
 // Returns { start, child }: start() is called once by the helper, child() is the bridge's process or null.
 // There is never more than one of a bridge, and unless the helper is stopping there is always one running or on its way.
+// start() may be called again at any time: it does nothing while the bridge is running or being launched, and
+// otherwise starts it now instead of at the end of the wait it was in. While nothing can be launched, every such call
+// is one try and one line in the log, and all of them together leave one wait behind.
 function runBridge(bridge, options) {
   const { spawn, setTimeout, started, ...rest } = options;
   for (const [k, v] of Object.entries({ spawn, setTimeout, started })) if (typeof v !== 'function') throw new TypeError(`${bridge.runner}: option "${k}" must be a function`);
   const chooser = bridgeChooser(bridge, rest);
   const { log } = rest;
   let current = null;
+  let turn = 0;   // goes up with every start, so a wait that was overtaken by one starts nothing when it ends
+  const later = ms => { const mine = turn; setTimeout(() => { if (mine === turn) start(); }, ms); };
+  // The wait after a launch that failed. start() may be called while it runs (the dashboard does, with every
+  // command), and each call is a try that can fail in turn: those share the one wait that is running instead of
+  // each leaving one behind. When it ends it starts the bridge only if the last thing that happened is still a
+  // launch that failed.
+  let waiting = false, failedTurn = 0;
+  const relaunchLater = ms => {
+    failedTurn = turn;
+    if (waiting) return;
+    waiting = true;
+    setTimeout(() => { waiting = false; if (failedTurn === turn) start(); }, ms);
+  };
 
-  function start(run = chooser.next()) {
+  function start(run) {
+    if (current) return;
+    turn++;
+    if (!run) run = chooser.next();
     if (!run) return;   // the helper is stopping
     let child, over = false;
     // Without a pid it never started. The exe is then replaced by the script right away, and the script is tried again later.
@@ -166,7 +209,7 @@ function runBridge(bridge, options) {
       over = true;
       if (current === child) current = null;
       const instead = chooser.launchFailed(run, e);
-      if (typeof instead === 'number') setTimeout(() => start(), instead);
+      if (typeof instead === 'number') relaunchLater(instead);
       else if (instead) start(instead);
     };
     try {
@@ -182,7 +225,7 @@ function runBridge(bridge, options) {
       over = true;
       if (current === child) current = null;
       const delay = chooser.exited(run, code);
-      if (delay !== null) setTimeout(() => start(), delay);
+      if (delay !== null) later(delay);
     });
     // Last, so that the restart is in place whatever the helper does with the process.
     if (child.pid !== undefined) started(child);
@@ -197,5 +240,8 @@ const mediaBridge = options => runBridge(BRIDGES.media, options);
 // The audio bridge takes bands (how many bars) and processMatch (the names to look for in a player's process name).
 const audioBridgeChooser = options => bridgeChooser(BRIDGES.audio, options);
 const audioBridge = options => runBridge(BRIDGES.audio, options);
+// The Deck's key sender takes no options of its own. Its dir is the dashboard's folder.
+const deckBridgeChooser = options => bridgeChooser(BRIDGES.deck, options);
+const deckBridge = options => runBridge(BRIDGES.deck, options);
 
-module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, dropFailedWrites };
+module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge, dropFailedWrites };

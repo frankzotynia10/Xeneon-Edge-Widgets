@@ -1529,6 +1529,15 @@ mod tests {
                     output_len: 7,
                     ..HIDPP_CHANNEL
                 },
+                // The right usage page and the right length, with another usage: not the long-report channel.
+                Caps {
+                    usage: 0x01,
+                    ..HIDPP_CHANNEL
+                },
+                Caps {
+                    usage: 0x04,
+                    ..HIDPP_CHANNEL
+                },
                 Caps {
                     usage_page: 0xFF02,
                     output_len: 16,
@@ -1550,6 +1559,132 @@ mod tests {
             "bats "
         );
         assert_eq!((pc.written.len(), pc.waits.len()), (0, 0));
+    }
+
+    /// A PC with one Razer mouse that has three interfaces, as most have. The mouse answers on those in `answering`
+    /// and is silent on the others.
+    #[derive(Default)]
+    struct ThreeInterfaces {
+        answering: Vec<&'static str>,
+        /// The path each device was opened with, by its handle.
+        opened: Vec<String>,
+        /// The interface each question went to, in order.
+        asked: Vec<&'static str>,
+        /// The last question, and whether its interface answers.
+        last: Option<([u8; RAZER_REPORT], bool)>,
+    }
+
+    const INTERFACES: [&str; 3] = ["MI_00", "MI_01", "MI_02"];
+
+    impl Hid for ThreeInterfaces {
+        type Handle = usize;
+        type Channel = ();
+
+        fn sub_keys(&mut self, key: &str) -> Option<Vec<String>> {
+            Some(match key {
+                HID_KEY => INTERFACES
+                    .iter()
+                    .map(|interface| format!("VID_1532&PID_00A6&{interface}"))
+                    .collect(),
+                _ => vec!["7&1".to_string()],
+            })
+        }
+
+        fn create_file(&mut self, path: &str, _: u32, _: u32, _: u32, _: u32) -> Option<usize> {
+            self.opened.push(path.to_string());
+            Some(self.opened.len() - 1)
+        }
+
+        fn set_feature(&mut self, device: &usize, report: &[u8]) -> bool {
+            let interface = INTERFACES
+                .into_iter()
+                .find(|interface| self.opened[*device].contains(interface))
+                .expect("one of the three");
+            self.asked.push(interface);
+            let question = report.try_into().expect("a Razer report");
+            self.last = Some((question, self.answering.contains(&interface)));
+            true
+        }
+
+        fn get_feature(&mut self, _: &usize, report: &mut [u8]) -> bool {
+            let Some((question, true)) = self.last.take() else {
+                return false;
+            };
+            // The question comes back as answered (status 2), with half a battery.
+            report.copy_from_slice(&question);
+            report[1] = 0x02;
+            report[10] = 0x80;
+            true
+        }
+
+        fn product(&mut self, _: &usize, _: u32) -> String {
+            "Razer Viper".into()
+        }
+
+        fn caps(&mut self, _: &usize) -> Caps {
+            Caps::default()
+        }
+
+        fn sleep(&mut self, _: u32) {}
+
+        fn now_ms(&mut self) -> u64 {
+            0
+        }
+
+        fn channel(&mut self, _: usize, _: usize) {}
+
+        fn write(&mut self, _: &mut (), _: &[u8]) -> Result<(), String> {
+            panic!("a Razer device is only asked with feature reports");
+        }
+
+        fn read(&mut self, _: &mut (), _: u32) -> Option<Vec<u8>> {
+            panic!("a Razer device is only asked with feature reports");
+        }
+
+        fn bluetooth(&mut self) -> Vec<BluetoothDevice> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_razer_mouse_is_asked_on_one_interface_once_it_is_known_and_on_none_twice_in_a_scan() {
+        let mut scanner = Scanner::new();
+        let mut scan = |answering: &[&'static str]| {
+            let mut pc = ThreeInterfaces {
+                answering: answering.to_vec(),
+                ..Default::default()
+            };
+            let line = scanner.scan(&mut pc, &mut |why| panic!("{why}"));
+            (line, pc.asked)
+        };
+        let level = "bats razer:00A6|50|0|Razer Viper";
+        let asleep = "bats razer:00A6|-|0|Razer Viper";
+        // The first scan goes through the interfaces until one answers: three transaction ids on the first, which
+        // is silent, then the battery and the charger on the second. The third is not asked at all.
+        let (line, asked) = scan(&["MI_01"]);
+        assert_eq!(line, level);
+        assert_eq!(asked, ["MI_00", "MI_00", "MI_00", "MI_01", "MI_01"]);
+        // From then on the one that answered is asked, and alone.
+        let (line, asked) = scan(&["MI_01"]);
+        assert_eq!(line, level);
+        assert_eq!(asked, ["MI_01", "MI_01"]);
+        // The mouse is gone: the known interface is asked first, then the others, and the known one not again.
+        let (line, asked) = scan(&[]);
+        assert_eq!(line, asleep);
+        assert_eq!(
+            asked,
+            ["MI_01", "MI_01", "MI_01", "MI_00", "MI_00", "MI_00", "MI_02", "MI_02", "MI_02"]
+        );
+        // It is back on another interface, which is the known one from then on.
+        let (line, asked) = scan(&["MI_02"]);
+        assert_eq!(line, level);
+        assert_eq!(
+            asked,
+            ["MI_01", "MI_01", "MI_01", "MI_00", "MI_00", "MI_00", "MI_02", "MI_02"]
+        );
+        let (line, asked) = scan(&["MI_00", "MI_01", "MI_02"]);
+        assert_eq!(line, level);
+        assert_eq!(asked, ["MI_02", "MI_02"]);
     }
 
     #[test]

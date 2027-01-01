@@ -98,6 +98,7 @@ test('in dev mode, or turned off in layout.json or prefs.json, nothing is starte
     assert.deepEqual(k.spawned, [], JSON.stringify(options));
     assert.deepEqual(k.log(), []);
     assert.equal(k.label(), options.argv ? 'Mouse lock: off in dev mode' : 'Mouse lock: off');
+    assert.deepEqual([k.box().checked, k.box().enabled], options.argv ? [true, false] : [false, true]);
   }
   // prefs.json goes before layout.json. The smoke test in CI turns it on that way.
   const k = await dashboard({ layout: { mouseLock: false }, prefs: '{ "mouseLock": true }' });
@@ -129,6 +130,7 @@ test('one that stops by itself is back after 3 seconds, for the size that layout
   const k = await dashboard();
   k.ends(k.spawned[0], 1);
   assert.equal(k.label(), 'Mouse lock: off');
+  assert.equal(k.box().checked, true);   // the choice, not whether it runs: a click now has to turn it off
   assert.equal(k.log().at(-1), 'Mouse lock exited (1), restarting in 3 s');
   fs.writeFileSync(path.join(k.dir, 'layout.json'), '{ "screen": { "width": 1920, "height": 480 } }');
   const due = k.timers.filter(t => t.ms === 3000);

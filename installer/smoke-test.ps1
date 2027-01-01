@@ -66,6 +66,8 @@ Check 'Apple Music audio bridge started with the native helper' (Wait-For { try 
 $dashLog = "$app\edge-dashboard\dashboard.log"
 Check 'Deck key sender started with the native helper' (Wait-For { try { (Test-Path $dashLog) -and [bool](Select-String -Path $dashLog -Pattern 'Started deck key sender \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 Check 'Mouse lock started with the native helper, as chosen in the prefs.json that came along' (Wait-For { try { (Test-Path $dashLog) -and [bool](Select-String -Path $dashLog -Pattern 'Started mouse lock \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
+# That line is there as soon as it was launched. One that can't work (Windows refuses the hook, say) ends at once.
+Check 'Mouse lock keeps running' (Wait-For { [bool](Get-CimInstance Win32_Process -Filter "Name='edge-native.exe'" | Where-Object { $_.CommandLine -match '\bmouselock\b' -and ((Get-Date) - $_.CreationDate).TotalSeconds -ge 5 }) } 30)
 
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;

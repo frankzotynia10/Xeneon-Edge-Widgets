@@ -3,15 +3,24 @@
 //   edge-native sendkeys <vk> <vk> ...       (decimal virtual-key codes, modifiers first)
 //   edge-native smtc [--app-match <names>]   (media bridge; runs until stdin closes)
 //   edge-native audio [--bands <N>] [--process-match <names>]   (audio bridge; runs until stdin closes)
+//   edge-native deck                         (the Deck's key sender; runs until stdin closes)
 // sendkeys presses a key combo via SendInput using hardware scan codes, like discord-edge/helper/sendkeys.ps1.
 // Exit codes: 0 = sent, 1 = SendInput failed, 2 = bad arguments (nothing is pressed).
 // smtc reports the player's state from Windows' media controls and passes commands on to it, like
 // apple-music-edge/helper/smtc.ps1. Exit codes: 0 = stdin closed, 1 = could not start, 2 = bad arguments.
 // audio writes visualizer bars for what Windows is playing, and reads and sets the players' volume, like
 // apple-music-edge/helper/audio.ps1. It runs without a sound device too. Exit codes: as for smtc.
+// deck presses hotkeys, types text, sets the system's and the apps' volume, turns the screens off, and reports the
+// foreground window and the batteries of wireless mice and keyboards, like edge-dashboard/deck-keys.ps1 with
+// battery.cs. It runs without a sound device and without such mice too. Exit codes: as for smtc.
 
 mod audio;
+mod battery;
+mod deck;
 mod failure;
+mod hid;
+mod log;
+mod process;
 mod sendkeys;
 mod smtc;
 mod spectrum;
@@ -21,7 +30,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)";
+const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)\n       edge-native deck   (the Deck's key sender; takes no arguments)";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -31,6 +40,7 @@ enum Command {
     Smtc(Vec<String>),
     /// How many bars, and the names of the players' processes.
     Audio(audio::Options),
+    Deck,
 }
 
 /// Writes one line and flushes it. Never panics: println! and eprintln! panic on a failed write (a closed pipe is
@@ -67,6 +77,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
         Some("sendkeys") => sendkeys::parse_args(args).map(Command::SendKeys),
         Some("smtc") => smtc::parse_args(args).map(Command::Smtc),
         Some("audio") => audio::parse_args(args).map(Command::Audio),
+        Some("deck") => deck::parse_args(args).map(|()| Command::Deck),
         Some(other) => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -88,6 +99,7 @@ fn main() -> ExitCode {
         Ok(Command::SendKeys(vks)) => vks,
         Ok(Command::Smtc(names)) => return smtc::run(&names),
         Ok(Command::Audio(options)) => return audio::run(options),
+        Ok(Command::Deck) => return deck::run(),
         Err(message) => return bad_arguments(&message),
     };
     // Every key is checked before the first one is pressed.
@@ -103,7 +115,7 @@ fn main() -> ExitCode {
 }
 
 // These tests cover argument handling and the output helper only. Nothing here may call SendInput, press a key,
-// talk to a media player or open a sound device.
+// talk to a media player, open a sound device or ask a mouse for its battery.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +237,22 @@ mod tests {
         assert!(parse(&["--app-match", "edge"]).is_err());
         assert!(parse(&["AUDIO"]).is_err());
         assert!(parse(&["--bands", "48"]).is_err());
+        assert!(parse(&["DECK"]).is_err());
+        assert!(parse(&["deck-keys"]).is_err());
+    }
+
+    #[test]
+    fn deck_takes_no_arguments() {
+        assert_eq!(parse(&["deck"]), Ok(Command::Deck));
+        for bad in [
+            &["deck", "K 65"][..],
+            &["deck", ""],
+            &["deck", "--help"],
+            &["deck", "--app-match", "edge"],
+            &["deck", "deck"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

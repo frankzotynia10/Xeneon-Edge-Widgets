@@ -1,6 +1,6 @@
 // Wireless mouse and keyboard batteries for the Deck's battery buttons.
-// The reading happens in deck-keys.ps1 (battery.cs, on its own thread, once a minute); deck.js passes its
-// "bats" lines here.
+// The reading happens in the Deck's key sender, on a thread of its own, once a minute: edge-native.exe, or
+// battery.cs inside deck-keys.ps1. deck.js passes its "bats" lines here.
 'use strict';
 
 let devices = {};   // id -> { level: 0-100 | null (asleep), charging, name }

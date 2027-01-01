@@ -8,6 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const server = require('./server');
+const { mouseLock } = require('./mouse-lock');
+const { nativePref } = require('./native-pref');
 
 const DEV = process.argv.includes('--dev');
 const INSTALLED = global.edgeApp || null;   // set by installer/boot.js: { version, isNew, updater }
@@ -87,25 +89,13 @@ function repin(reason) {
   setStatus(`On the Edge at ${edge.bounds.x},${edge.bounds.y}`);
 }
 
-// ---------- mouse lock (mouse-lock.ps1): keeps the mouse off the Edge, touch still works ----------
-let lockProc = null, quitting = false, lockRestart = null;
-function startMouseLock() {
-  if (DEV || lockProc || !prefs().mouseLock) return;
-  const s = layoutCfg().screen || EDGE;
-  lockProc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'mouse-lock.ps1'),
-    '-Width', String(s.width), '-Height', String(s.height)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  log('Mouse lock started');
-  lockProc.stdout.on('data', d => String(d).trim().split(/\r?\n/).forEach(l => l && log('Mouse lock:', l)));
-  lockProc.stderr.on('data', d => log('Mouse lock error:', String(d).trim()));
-  lockProc.on('exit', code => {
-    lockProc = null; updateTray();
-    if (quitting || !prefs().mouseLock) return;
-    log(`Mouse lock exited (${code}), restarting in 3 s`);
-    lockRestart = setTimeout(startMouseLock, 3000);
-  });
-  updateTray();
-}
-function stopMouseLock() { clearTimeout(lockRestart); if (lockProc) { lockProc.kill(); log('Mouse lock stopped'); } }
+// ---------- mouse lock (mouse-lock.js): keeps the mouse off the Edge, touch still works ----------
+let quitting = false;
+const lock = mouseLock({
+  dir: __dirname, native: nativePref(PREFS, 'Mouse lock', log), screen: () => layoutCfg().screen || EDGE,
+  wanted: () => !DEV && !quitting && prefs().mouseLock, changed: updateTray,
+  exists: fs.existsSync, log, spawn, setTimeout
+});
 
 // ---------- settings window (main screen, where there's a mouse and keyboard) ----------
 let settingsWin = null;
@@ -198,14 +188,14 @@ function updateTray() {
   tray.setToolTip(`Edge dashboard: ${status}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: status, enabled: false },
-    { label: DEV ? 'Mouse lock: off in dev mode' : `Mouse lock: ${lockProc ? 'on' : 'off'}`, enabled: false },
+    { label: DEV ? 'Mouse lock: off in dev mode' : `Mouse lock: ${lock.running() ? 'on' : 'off'}`, enabled: false },
     { type: 'separator' },
     { label: DEV ? 'Show window' : 'Show on Edge', click: () => repin('tray') },
     { label: 'Settings…', click: openSettings },
     { label: 'Reload widgets', click: () => { log('Reloading widgets (tray)'); if (win) win.webContents.reloadIgnoringCache(); } },
     { type: 'separator' },
     { label: 'Mouse lock', type: 'checkbox', checked: p.mouseLock, enabled: !DEV,
-      click: m => { setPref('mouseLock', m.checked); if (m.checked) startMouseLock(); else stopMouseLock(); updateTray(); } },
+      click: m => { setPref('mouseLock', m.checked); if (m.checked) lock.start(); else lock.stop(); updateTray(); } },
     { label: 'Start at login', type: 'checkbox', checked: startsAtLogin(), click: m => setStartAtLogin(m.checked) },
     { label: 'Open log', click: () => shell.openPath(LOG) },
     ...(INSTALLED ? [{ type: 'separator' }, { label: `Version ${INSTALLED.version}`, enabled: false },
@@ -230,7 +220,7 @@ app.whenReady().then(async () => {
   server.setUpdateState(() => ({ ...updateState(), label: INSTALLED ? updateLabel(updateState()) : '' }));
   if (INSTALLED) INSTALLED.updater.start({ log, onChange: () => { updateTray(); server.broadcast('update', {}); } });
   createWindow();
-  startMouseLock();
+  lock.start();
   registerPageKeys();
 
   if (!DEV) setInterval(keepOnTop, 500);
@@ -243,7 +233,7 @@ app.on('render-process-gone', (e, wc, d) => log(`A page crashed (${d.reason}, ex
 app.on('child-process-gone', (e, d) => { if (d.reason !== 'clean-exit') log(`Electron ${d.type} process gone: ${d.reason}`); });
 app.on('second-instance', () => { log('Second copy started; showing this one'); repin('second copy'); });
 app.on('before-quit', e => {
-  quitting = true; stopMouseLock();
+  quitting = true; lock.stop();
   // Put any red mute light back before exiting (once; give it 3 s at most).
   if (!restoredLights) { restoredLights = true; e.preventDefault(); Promise.race([server.muteLights.stop(), new Promise(r => setTimeout(r, 3000))]).finally(() => app.quit()); }
 });

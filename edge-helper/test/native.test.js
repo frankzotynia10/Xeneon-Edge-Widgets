@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('node:events');
-const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge, dropFailedWrites } = require('../native');
+const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
+  mouseLockBridgeChooser, mouseLockBridge, dropFailedWrites } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -1397,4 +1398,101 @@ test('deckBridge: with start() called at any moment there is one key sender at m
     viaScript += b.spawned.filter(c => c.kind === 'script').length;
   }
   assert.ok(spawned > 20000 && viaScript > 4000 && again > 20000 && overtaken > 1000, JSON.stringify({ spawned, viaScript, again, overtaken }));
+});
+
+// ---------- the mouse lock ----------
+// The dashboard's as well. What it does with it (turning it on and off) is tested in edge-dashboard/test/mouse-lock.test.js.
+
+const EDGE = { width: 2560, height: 720 };
+const lockScriptArgs = (width, height) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(DASH, 'mouse-lock.ps1'), '-Width', String(width), '-Height', String(height)];
+const lockExeArgs = (width, height) => ['mouselock', '--width', String(width), '--height', String(height)];
+
+// `t.screen` can be changed while a test runs.
+function lockSetup({ files = [INSTALLED], native, screen = EDGE } = {}) {
+  const t = { files, screen, stopping: false, time: 0, logs: [] };
+  t.chooser = mouseLockBridgeChooser({ dir: DASH, native, screen: () => t.screen, exists: p => t.files.includes(p), log: (...a) => t.logs.push(a.join(' ')), stopping: () => t.stopping, now: () => t.time });
+  t.run = (ms, code = 1) => {
+    const run = t.chooser.next();
+    t.time += ms;
+    const wait = t.chooser.exited(run, code);
+    if (wait !== null) t.time += wait;
+    return { via: run.via, wait };
+  };
+  t.runs = (ms, times) => Array.from({ length: times }, () => t.run(ms).via);
+  return t;
+}
+
+test('mouse lock: with the exe there, installed or built, it runs edge-native mouselock with the size of the screen', () => {
+  assert.deepEqual(plan(lockSetup().chooser.next()), ['edge-native', INSTALLED, lockExeArgs(2560, 720)]);
+  assert.deepEqual(plan(lockSetup({ files: [BUILT], screen: { width: 1920, height: 480 } }).chooser.next()), ['edge-native', BUILT, lockExeArgs(1920, 480)]);
+  for (const native of [true, undefined]) assert.equal(lockSetup({ native }).chooser.next().via, 'edge-native');
+});
+
+test('mouse lock rule 1 and 3: with native: false, or without the exe, the script gets exactly what it always got', () => {
+  for (const options of [{ native: false }, { files: [] }]) {
+    const t = lockSetup(options);
+    assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', lockScriptArgs(2560, 720)]);
+    assert.deepEqual(t.logs, []);
+  }
+  const later = lockSetup({ files: [] });
+  assert.equal(later.chooser.next().via, 'powershell');
+  later.files = [BUILT];
+  assert.equal(later.chooser.next().via, 'edge-native');
+});
+
+test('mouse lock rule 2: a screen size the exe does not take goes to the script as it is, logged once', () => {
+  for (const [width, height] of [[2560, 720.5], ['2560', '720'], [0, 720], [2560, -720], [65536, 720], [2560, 65536], [undefined, undefined], [2560, null], [NaN, 720], [Infinity, 720], [[2560], 720], [2560, true]]) {
+    const t = lockSetup({ screen: { width, height } });
+    assert.deepEqual(plan(t.chooser.next()), ['powershell', 'powershell.exe', lockScriptArgs(width, height)], `${width} ${height}`);
+    assert.deepEqual(t.runs(60 * SECOND, 3), Array(3).fill('powershell'));
+    assert.deepEqual(t.logs.filter(l => !/^Mouse lock exited/.test(l)),
+      [`Mouse lock: screen size ${JSON.stringify(width)} x ${JSON.stringify(height)} is not two whole numbers from 1 to 65535, so PowerShell (mouse-lock.ps1) runs it instead of edge-native`]);
+  }
+  for (const [width, height] of [[1, 1], [65535, 65535], [2560.0, 720]]) {
+    const t = lockSetup({ screen: { width, height } });
+    assert.deepEqual(plan(t.chooser.next()), ['edge-native', INSTALLED, lockExeArgs(width, height)]);
+    assert.deepEqual(t.logs, []);
+  }
+});
+
+test('mouse lock: the size is asked for at every start, as the dashboard always did', () => {
+  for (const [files, args] of [[[INSTALLED], lockExeArgs], [[], lockScriptArgs]]) {
+    const t = lockSetup({ files });
+    t.run(60 * SECOND);
+    t.screen = { width: 1920, height: 480 };
+    assert.deepEqual(t.chooser.next().args, args(1920, 480));
+  }
+});
+
+test('mouse lock rules 4, 5 and 7: as for the others, with the dashboard\'s own line for an exit', () => {
+  const t = lockSetup();
+  assert.deepEqual(plan(t.chooser.launchFailed(t.chooser.next(), new Error('spawn UNKNOWN'))), ['powershell', 'powershell.exe', lockScriptArgs(2560, 720)]);
+  assert.deepEqual(t.logs, ['Mouse lock failed to launch via edge-native, using powershell instead: spawn UNKNOWN']);
+  for (const code of [0, 1, 2, null]) {
+    const s = lockSetup();
+    assert.deepEqual(s.run(60 * SECOND, code), { via: 'edge-native', wait: 3000 });
+    assert.deepEqual(s.logs, [`Mouse lock exited (${code}), restarting in 3 s`]);
+  }
+  const short = lockSetup();
+  assert.deepEqual(short.runs(200, 4), ['edge-native', 'edge-native', 'edge-native', 'powershell']);
+  assert.equal(short.logs.at(-2), 'Mouse lock: edge-native stopped within 10s of starting, 3 times in a row. PowerShell (mouse-lock.ps1) runs it from here on, until the dashboard restarts');
+  const quits = lockSetup();
+  const run = quits.chooser.next();
+  quits.stopping = true;
+  assert.equal(quits.chooser.exited(run, null), null);
+  assert.equal(quits.chooser.next(), null);
+  assert.deepEqual(quits.logs, []);
+});
+
+test('mouse lock: a misspelled or missing option is refused, and so is another bridge\'s own', () => {
+  const good = { dir: DASH, native: undefined, screen: () => EDGE, exists: () => true, log: () => {}, stopping: () => false };
+  assert.doesNotThrow(() => mouseLockBridgeChooser(good));
+  assert.throws(() => mouseLockBridgeChooser({ ...good, nativ: false }), /mouseLockBridgeChooser: unknown option "nativ"/);
+  assert.throws(() => mouseLockBridgeChooser({ ...good, bands: 48 }), /mouseLockBridgeChooser: unknown option "bands"/);
+  for (const name of ['native', 'screen']) {
+    const { [name]: _, ...rest } = good;
+    assert.throws(() => mouseLockBridgeChooser(rest), new RegExp(`mouseLockBridgeChooser: option "${name}" is missing`));
+  }
+  assert.throws(() => deckBridgeChooser({ ...good }), /deckBridgeChooser: unknown option "screen"/);
+  assert.throws(() => mouseLockBridge({ ...good, spawn: () => {}, setTimeout: () => {} }), /mouseLockBridge: option "started" must be a function/);
 });

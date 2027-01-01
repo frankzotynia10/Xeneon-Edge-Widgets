@@ -8,12 +8,12 @@ const files = execFileSync('git', ['ls-files', '-z'], { cwd: path.resolve(__dirn
 
 test('no test is shipped', () => {
   const tests = files.filter(f => /(^|\/)test\//.test(f));
-  assert.ok(tests.includes('launcher-edge/test/bridge.test.js'));
+  for (const f of ['launcher-edge/test/bridge.test.js', 'apple-music-edge/test/rust-app.test.js']) assert.ok(tests.includes(f), f);
   assert.deepEqual(tests.filter(ships), []);
 });
 
 test('all of a helper\'s and the dashboard\'s own code and scripts are shipped', () => {
   const code = files.filter(f => /^([^/]+-edge\/helper|edge-helper|edge-dashboard)\/[^/]+\.(js|ps1|cs|html|vbs|json)$/.test(f));
-  for (const f of ['launcher-edge/helper/bridge.js', 'launcher-edge/helper/launcher.ps1', 'launcher-edge/helper/config.example.json', 'edge-helper/native.js', 'edge-dashboard/main.js']) assert.ok(code.includes(f), f);
+  for (const f of ['launcher-edge/helper/bridge.js', 'launcher-edge/helper/launcher.ps1', 'launcher-edge/helper/config.example.json', 'apple-music-edge/helper/rust-app.js', 'edge-helper/native.js', 'edge-dashboard/main.js']) assert.ok(code.includes(f), f);
   assert.deepEqual(code.filter(f => !ships(f)), []);
 });

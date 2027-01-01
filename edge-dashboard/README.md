@@ -66,7 +66,6 @@ When the dashboard runs on the Edge, a mouse lock keeps the **mouse** off the Ed
 - **Turning it off:** untick **Mouse lock** in the tray menu. Or, to change the default for everyone, set `"mouseLock": false` in `layout.example.json` (yours: `layout.json`).
 - **When it runs:** only in Edge mode, not with `--dev`. The dashboard restarts it if it stops.
 - **What runs it:** `edge-native.exe`, a small native program (source in `../edge-native`), or the PowerShell script `mouse-lock.ps1` where the exe isn't there or won't run. `dashboard.log` says which: `Started mouse lock (pid ...) via edge-native` or `via powershell`. The exe takes about 1 MB of memory, the script about 55.
-  - The exe also stops when the dashboard is killed, so it never leaves a locked mouse behind.
   - A `screen` size in `layout.json` that isn't in whole numbers goes to the script.
   - To force the script, put `"native": false` in `prefs.json` (make the file with `{ "native": false }` if it isn't there) and restart the dashboard. That one setting covers both the mouse lock and the Deck's key sender.
 

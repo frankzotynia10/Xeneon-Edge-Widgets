@@ -14,7 +14,7 @@
 //            not the mouse
 //   stdin    waits for stdin to close
 //
-// Unlike the script: it also ends when stdin closes, so a dashboard that is killed leaves no mouse lock behind.
+// Unlike the script: it also ends by itself when stdin closes, like the other bridges. (Node ends both with the dashboard.)
 
 use std::cell::Cell;
 use std::io::{self, Read};

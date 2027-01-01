@@ -4,11 +4,12 @@
 (() => {
   const H = { 'content-type': 'application/json', 'x-edge-dashboard': '1' };
   const el = (t, a = {}, ...kids) => { const e = document.createElement(t); for (const [k, v] of Object.entries(a)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v != null) e.setAttribute(k, v); } for (const k of kids) if (k != null) e.append(k); return e; };
-  const TYPES = [['', 'Nothing'], ['keys', 'Hotkey'], ['text', 'Type text'], ['app', 'Start / switch to app'], ['volume', 'Volume slider (PC or an app)'], ['screens-off', 'Turn screens off'], ['battery', 'Battery (wireless mouse / keyboard)'], ['webhook', 'Webhook (call a URL)'], ['hue-dim', 'Hue brightness slider'], ['keylight-dim', 'Key Light brightness slider'], ['open', 'Open (command line)'],['page', 'Next / previous page'],
+  // The Action menu: "Nothing" first, the rest by name, whatever order they are written in here.
+  const TYPES = [['', 'Nothing'], ...[['keys', 'Hotkey'], ['text', 'Type text'], ['app', 'Start / switch to app'], ['volume', 'Volume slider (PC or an app)'], ['screens-off', 'Turn screens off'], ['battery', 'Battery (wireless mouse / keyboard)'], ['webhook', 'Webhook (call a URL)'], ['hue-dim', 'Hue brightness slider'], ['keylight-dim', 'Key Light brightness slider'], ['open', 'Open (command line)'],['page', 'Next / previous page'],
     ['folder', 'Open folder'], ['back', 'Back (out of a folder)'],
     ['obs', 'OBS Studio'], ['shadowplay', 'NVIDIA ShadowPlay'],
     ['edge-sleep', 'Edge sleep cover (dim the Edge)'], ['jiggler', 'Mouse jiggler: pause today / resume'], ['keylight', 'Elgato Key Light'], ['hue-scene', 'Hue scene'], ['hue-room', 'Hue room on / off'], ['huesync', 'Hue Sync start / stop'],
-    ['pending', 'Placeholder (does nothing)']];
+    ['pending', 'Placeholder (does nothing)']].sort((x, y) => x[1].localeCompare(y[1], 'en', { sensitivity: 'base' }))];
   const SP_OPS = [['save-replay', 'Save replay (last minutes)'], ['replay-toggle', 'Instant replay on/off'], ['record', 'Record start/stop'], ['screenshot', 'Screenshot'],
     ['overlay', 'Open the overlay'], ['mic', 'Microphone on/off'], ['photo-mode', 'Photo mode'], ['game-filter', 'Game filter'], ['perf-overlay', 'Performance overlay']];
   const OBS_OPS = [['record', 'Record start/stop'], ['record-pause', 'Recording pause/resume'], ['stream', 'Stream start/stop'], ['replay-buffer', 'Replay buffer on/off'],

@@ -98,18 +98,21 @@ function heard(line) {
 // "native": false in prefs.json (next to this file) keeps edge-native.exe out of it: deck-keys.ps1 then sends the
 // keys, as it did before there was an exe. Read once, when the dashboard starts. The dashboard keeps its own
 // choices in that file and leaves what it doesn't know alone, so a line added by hand stays.
-function nativePref() {
-  const file = path.join(__dirname, 'prefs.json');
+function nativePref(file) {
   if (!fs.existsSync(file)) return undefined;
   try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).native; }
   catch (e) { log(`Deck key sender: prefs.json can't be read, so "native" in it counts for nothing: ${e.message}`); return undefined; }
 }
 
+// What the key sender touches the PC with, and where prefs.json is. Only a test hands in its own (test/deck.test.js),
+// so that nothing there starts a process or reads the dashboard's own files.
+const PC = { spawn, setTimeout, exists: fs.existsSync, prefs: path.join(__dirname, 'prefs.json') };
+
 // Made at the first use, and once.
-function keys() {
+function keys(pc = PC) {
   if (!sender) sender = keySender({
-    dir: __dirname, native: nativePref(), exists: fs.existsSync, log: (...a) => log(...a), spawn, setTimeout,
-    started: () => { lastWatch = null; setTimeout(updateWatch, 500); },   // a new key sender watches nothing yet
+    dir: __dirname, native: nativePref(pc.prefs), exists: pc.exists, log: (...a) => log(...a), spawn: pc.spawn, setTimeout: pc.setTimeout,
+    started: () => { lastWatch = null; pc.setTimeout(updateWatch, 500); },   // a new key sender watches nothing yet
     line: heard
   });
   return sender;
@@ -238,11 +241,15 @@ function iconList() {
   return out;
 }
 
-function init(opts = {}) {
+// The key sender's part of init. `pc` is for a test: see PC.
+function startKeys(opts = {}) {
   if (opts.log) log = opts.log;
-  keys().start();
-  lights.init({ log });
+  keys(opts.pc).start();
   battery.setAsk(() => command('B'));
+}
+function init(opts = {}) {
+  startKeys({ log: opts.log });
+  lights.init({ log });
 }
 const onChange = fn => listeners.add(fn);
 const volSnapshot = () => ({ system: state.volume, apps: state.appVol, fg: state.fg });
@@ -251,4 +258,4 @@ const current = () => ({ profile: state.profile || profileFor(state.fg), fg: sta
 const onVolume = fn => volListeners.add(fn);
 const foreground = () => ({ app: state.fg, fullscreen: state.fullscreen });
 
-module.exports = { init, load, save, press, parseKeys, keysName, icon, iconList, onChange, onVolume, current, foreground, VK, ICON_DIRS, lights, battery };
+module.exports = { init, startKeys, load, save, press, parseKeys, keysName, icon, iconList, onChange, onVolume, current, foreground, VK, ICON_DIRS, lights, battery };

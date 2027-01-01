@@ -7,12 +7,16 @@ use std::time::{Duration, Instant};
 use crate::try_write_line;
 
 /// A failure that stays is written to stderr once. After this long without any failure, one counts as new again.
+/// Long enough for what is tried every few seconds. What is tried less often than this has a log with a time of its
+/// own (`quiet_again_after`), or every try would count as new.
 const QUIET_AGAIN_AFTER: Duration = Duration::from_secs(30);
 
 /// Writes to stderr. A failure that stays (no sound device, a device
 /// that another program holds) comes round every two seconds, so each is written once.
 pub struct Log<W: Write> {
     to: W,
+    /// After this long without any failure, one counts as new again.
+    quiet_again_after: Duration,
     /// The failures that were written, by what tells one from another.
     told: Vec<String>,
     /// When something last failed, written or not.
@@ -23,8 +27,15 @@ pub struct Log<W: Write> {
 
 impl<W: Write> Log<W> {
     pub fn new(to: W) -> Self {
+        Self::quiet_again_after(to, QUIET_AGAIN_AFTER)
+    }
+
+    /// A log for failures that come round less often than every 30 seconds: one counts as new again after `after`
+    /// without any.
+    pub fn quiet_again_after(to: W, after: Duration) -> Self {
         Self {
             to,
+            quiet_again_after: after,
             told: Vec::new(),
             failed_at: None,
             last: String::new(),
@@ -56,7 +67,7 @@ impl<W: Write> Log<W> {
     pub fn settle(&mut self, now: Instant) {
         if self
             .failed_at
-            .is_some_and(|at| now.saturating_duration_since(at) >= QUIET_AGAIN_AFTER)
+            .is_some_and(|at| now.saturating_duration_since(at) >= self.quiet_again_after)
         {
             self.failed_at = None;
             self.told.clear();
@@ -70,15 +81,23 @@ impl<W: Write> Log<W> {
 }
 
 #[cfg(test)]
+impl Log<Vec<u8>> {
+    /// The lines that were written.
+    pub fn lines(&self) -> Vec<String> {
+        String::from_utf8_lossy(&self.to)
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io;
 
     fn written(log: &Log<Vec<u8>>) -> Vec<String> {
-        String::from_utf8_lossy(&log.to)
-            .lines()
-            .map(str::to_string)
-            .collect()
+        log.lines()
     }
 
     const NO_DEVICE: &str = "capture error: Element not found. (0x80070490)";
@@ -131,6 +150,30 @@ mod tests {
         // Also when nothing looked at the clock in between.
         log.failure(start + 200 * SECOND, NO_DEVICE, NO_DEVICE);
         assert_eq!(written(&log).len(), 3);
+    }
+
+    #[test]
+    fn a_log_for_what_fails_less_often_waits_as_long_as_it_is_told() {
+        let start = Instant::now();
+        let minute = 60 * SECOND;
+        // Something that is tried once a minute, and fails every time for a day.
+        let mut log = Log::quiet_again_after(Vec::new(), 5 * minute);
+        for try_ in 0..1440 {
+            log.failure(start + try_ * minute, NO_DEVICE, NO_DEVICE);
+        }
+        assert_eq!(written(&log), [NO_DEVICE]);
+        // With the 30 seconds of a log for what fails every few seconds, each of those is new.
+        let mut usual = Log::new(Vec::new());
+        for try_ in 0..1440 {
+            usual.failure(start + try_ * minute, NO_DEVICE, NO_DEVICE);
+        }
+        assert_eq!(written(&usual).len(), 1440);
+        // It is new again after the time the log was given, and not a second sooner.
+        let last = start + 1439 * minute;
+        log.failure(last + 5 * minute - SECOND, NO_DEVICE, NO_DEVICE);
+        assert_eq!(written(&log).len(), 1);
+        log.failure(last + 10 * minute - SECOND, NO_DEVICE, NO_DEVICE);
+        assert_eq!(written(&log), [NO_DEVICE, NO_DEVICE]);
     }
 
     #[test]

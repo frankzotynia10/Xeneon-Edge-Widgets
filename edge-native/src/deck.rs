@@ -90,6 +90,10 @@ const MONITOR_OFF: isize = 2;
 /// The volume thread sleeps this long between two looks: the system volume every time, the apps every other time.
 const VOLUME_EVERY: Duration = Duration::from_millis(250);
 const BATTERIES_EVERY: Duration = Duration::from_secs(60);
+/// A make of device that can't be read fails again with every scan, so a minute and the scan itself apart. That is
+/// one failure that stays, and not a new one each time, which it would be with the 30 seconds of the other failures:
+/// a line in dashboard.log every minute. It is new again when no scan has failed for this long.
+const BATTERIES_QUIET_AGAIN_AFTER: Duration = Duration::from_secs(5 * 60);
 // The foreground window: Windows tells when it changes, and it is looked at again every 2 seconds, because a game
 // can go fullscreen after it got the focus.
 const EVENT_SYSTEM_FOREGROUND: u32 = 3;
@@ -1079,7 +1083,7 @@ fn rect_of(rect: RECT) -> Rect {
 
 /// What the threads share.
 struct Shared {
-    /// stderr: each thing that fails is written once.
+    /// stderr: each thing that fails is written once. The battery thread has a log of its own (battery_log).
     log: Mutex<Log<io::Stderr>>,
     volumes: Mutex<Volumes>,
     foreground: Mutex<Foreground>,
@@ -1108,8 +1112,18 @@ fn say(line: &str) {
 }
 
 /// Something failed in the background. Each distinct thing is written to stderr once.
+fn tell<W: Write>(log: &mut Log<W>, now: Instant, line: &str) {
+    log.failure(now, line, &format!("edge-native deck: {line}"));
+}
+
+/// Something failed on the commands, volume or foreground thread.
 fn failed(line: String) {
-    lock(&shared().log).failure(Instant::now(), &line, &format!("edge-native deck: {line}"));
+    tell(&mut lock(&shared().log), Instant::now(), &line);
+}
+
+/// The log of the battery thread, which has one of its own: what fails there fails once a minute.
+fn battery_log<W: Write>(to: W) -> Log<W> {
+    Log::quiet_again_after(to, BATTERIES_QUIET_AGAIN_AFTER)
 }
 
 /// Sets COM up for a thread that uses the volume mixer. Without it every look at the mixer fails, and says so.
@@ -1181,6 +1195,8 @@ fn watch_batteries(requests: Receiver<()>) {
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
     let mut scanner = Scanner::new();
     let mut hid = crate::hid::Windows::new();
+    let mut log = battery_log(io::stderr());
+    let mut failed = |line: String| tell(&mut log, Instant::now(), &line);
     let mut scan = || say(&scanner.scan(&mut hid, &mut failed));
     let mut due = Instant::now();
     loop {
@@ -2438,6 +2454,52 @@ mod tests {
         assert_eq!(VOLUME_EVERY, Duration::from_millis(250));
         assert_eq!(BATTERIES_EVERY, Duration::from_secs(60));
         assert_eq!(FOREGROUND_EVERY_MS, 2000);
+    }
+
+    #[test]
+    fn a_make_of_device_that_fails_with_every_scan_is_written_to_stderr_once() {
+        let start = Instant::now();
+        let logitech = "Logitech batteries: a report of 3 bytes is too short (byte 3 is read)";
+        let razer = "Razer batteries: the registry key VID_1532&PID_ is too short for a product id";
+        let mut log = battery_log(Vec::new());
+        // A scan a minute for a day, each taking half a minute itself, which is more than three receivers with
+        // nothing paired take. Nothing else fails in between: the PC has a playback device.
+        let every = BATTERIES_EVERY + Duration::from_secs(30);
+        for scan in 0..1440 {
+            tell(&mut log, start + scan * every, logitech);
+            // Another make fails too, from the tenth scan on: a line of its own, once.
+            if scan >= 10 {
+                tell(&mut log, start + scan * every, razer);
+            }
+        }
+        assert_eq!(
+            log.lines(),
+            [
+                format!("edge-native deck: {logitech}"),
+                format!("edge-native deck: {razer}")
+            ]
+        );
+        // The receiver was fine for ten minutes, and fails again: that is new.
+        let last = start + 1439 * every;
+        tell(&mut log, last + Duration::from_secs(600), logitech);
+        assert_eq!(log.lines().len(), 3);
+        // The other threads' failures keep the 30 seconds they had.
+        let mut others = Log::new(Vec::new());
+        tell(&mut others, start, "the system volume can't be read: gone");
+        tell(
+            &mut others,
+            start + Duration::from_secs(29),
+            "the system volume can't be read: gone",
+        );
+        tell(
+            &mut others,
+            start + Duration::from_secs(59),
+            "the system volume can't be read: gone",
+        );
+        assert_eq!(
+            others.lines(),
+            ["edge-native deck: the system volume can't be read: gone"; 2]
+        );
     }
 
     // ---------- the foreground window ----------

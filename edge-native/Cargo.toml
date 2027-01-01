@@ -1,8 +1,8 @@
 [package]
 name = "edge-native"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
-description = "Small native helper for the Xeneon Edge widgets: presses a key combo with SendInput, bridges Windows' media controls, and captures the sound for the visualizer."
+description = "Small native helper for the Xeneon Edge widgets: presses a key combo with SendInput, bridges Windows' media controls, captures the sound for the visualizer, and is the Deck's key sender."
 publish = false
 
 [dependencies]
@@ -11,15 +11,28 @@ windows = { version = "0.101", features = [
     "Graphics_Imaging",
     "Media_Control",
     "Storage_Streams",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_Properties",
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    # For the tests only: a pipe stands in for a device there.
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [profile.release]

@@ -4,6 +4,7 @@
 //   edge-native smtc [--app-match <names>]   (media bridge; runs until stdin closes)
 //   edge-native audio [--bands <N>] [--process-match <names>]   (audio bridge; runs until stdin closes)
 //   edge-native deck                         (the Deck's key sender; runs until stdin closes)
+//   edge-native mouselock [--width <N>] [--height <N>]   (keeps the mouse off the Edge; runs until stdin closes)
 // sendkeys presses a key combo via SendInput using hardware scan codes, like discord-edge/helper/sendkeys.ps1.
 // Exit codes: 0 = sent, 1 = SendInput failed, 2 = bad arguments (nothing is pressed).
 // smtc reports the player's state from Windows' media controls and passes commands on to it, like
@@ -13,6 +14,9 @@
 // deck presses hotkeys, types text, sets the system's and the apps' volume, turns the screens off, and reports the
 // foreground window and the batteries of wireless mice and keyboards, like edge-dashboard/deck-keys.ps1 with
 // battery.cs. It runs without a sound device and without such mice too. Exit codes: as for smtc.
+// mouselock keeps the mouse pointer off the screen of that size (2560x720 by default), while touch still works there,
+// like edge-dashboard/mouse-lock.ps1. It runs without such a screen too, and waits for one. Exit codes: as for smtc;
+// 1 is also for a mouse hook that Windows refuses.
 
 mod audio;
 mod battery;
@@ -20,6 +24,7 @@ mod deck;
 mod failure;
 mod hid;
 mod log;
+mod mouselock;
 mod process;
 mod sendkeys;
 mod smtc;
@@ -30,7 +35,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)\n       edge-native deck   (the Deck's key sender; takes no arguments)";
+const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)\n       edge-native deck   (the Deck's key sender; takes no arguments)\n       edge-native mouselock [--width <1-65535>] [--height <1-65535>]   (keeps the mouse off the screen of that size; 2560 and 720 by default)";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -41,6 +46,8 @@ enum Command {
     /// How many bars, and the names of the players' processes.
     Audio(audio::Options),
     Deck,
+    /// The size of the screen to keep the mouse off.
+    MouseLock(mouselock::Size),
 }
 
 /// Writes one line and flushes it. Never panics: println! and eprintln! panic on a failed write (a closed pipe is
@@ -78,6 +85,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
         Some("smtc") => smtc::parse_args(args).map(Command::Smtc),
         Some("audio") => audio::parse_args(args).map(Command::Audio),
         Some("deck") => deck::parse_args(args).map(|()| Command::Deck),
+        Some("mouselock") => mouselock::parse_args(args).map(Command::MouseLock),
         Some(other) => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -100,6 +108,7 @@ fn main() -> ExitCode {
         Ok(Command::Smtc(names)) => return smtc::run(&names),
         Ok(Command::Audio(options)) => return audio::run(options),
         Ok(Command::Deck) => return deck::run(),
+        Ok(Command::MouseLock(size)) => return mouselock::run(size),
         Err(message) => return bad_arguments(&message),
     };
     // Every key is checked before the first one is pressed.
@@ -115,7 +124,7 @@ fn main() -> ExitCode {
 }
 
 // These tests cover argument handling and the output helper only. Nothing here may call SendInput, press a key,
-// talk to a media player, open a sound device or ask a mouse for its battery.
+// talk to a media player, open a sound device, ask a mouse for its battery or set a mouse hook.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +193,11 @@ mod tests {
                 "--process-match".into(),
                 lone_surrogate.clone(),
             ],
+            vec![
+                OsString::from("mouselock"),
+                "--width".into(),
+                lone_surrogate.clone(),
+            ],
         ] {
             let parsed = unicode_args(args).and_then(parse_args);
             assert!(
@@ -239,6 +253,9 @@ mod tests {
         assert!(parse(&["--bands", "48"]).is_err());
         assert!(parse(&["DECK"]).is_err());
         assert!(parse(&["deck-keys"]).is_err());
+        assert!(parse(&["MouseLock"]).is_err());
+        assert!(parse(&["mouse-lock"]).is_err());
+        assert!(parse(&["--width", "2560"]).is_err());
     }
 
     #[test]
@@ -252,6 +269,60 @@ mod tests {
             &["deck", "deck"],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn mouselock_takes_the_size_of_the_screen() {
+        let size = |width, height| Ok(Command::MouseLock(mouselock::Size { width, height }));
+        assert_eq!(parse(&["mouselock"]), size(2560, 720));
+        assert_eq!(
+            parse(&["mouselock", "--width", "1920", "--height", "480"]),
+            size(1920, 480)
+        );
+        assert_eq!(
+            parse(&["mouselock", "--height", "65535", "--width", "1"]),
+            size(1, 65535)
+        );
+        assert_eq!(parse(&["mouselock", "--width", "1024"]), size(1024, 720));
+        assert_eq!(parse(&["mouselock", "--height", "768"]), size(2560, 768));
+    }
+
+    #[test]
+    fn mouselock_refuses_anything_else() {
+        for bad in [
+            &["mouselock", "--width"][..],
+            &["mouselock", "--height"],
+            &["mouselock", "--width", "--height", "720"],
+            &["mouselock", "2560", "720"],
+            &["mouselock", "--Width", "2560"],
+            &["mouselock", "-Width", "2560"],
+            &["mouselock", "--width", "2560", "more"],
+            &["mouselock", "--width", "2560", "--width", "2560"],
+            &["mouselock", "--height", "720", "--height", "720"],
+            &["mouselock", "--help"],
+            &["mouselock", ""],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+        for bad in [
+            "",
+            " ",
+            "0",
+            "65536",
+            "-1",
+            "+720",
+            "720.0",
+            "720 ",
+            "0x2D0",
+            "1e3",
+            "abc",
+            "undefined",
+            "99999999999999999999",
+        ] {
+            for side in ["--width", "--height"] {
+                assert!(parse(&["mouselock", side, bad]).is_err(), "{side} {bad:?}");
+            }
         }
     }
 

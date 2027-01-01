@@ -7,7 +7,7 @@
 Two parts:
 - `helper/`: a small Node script that serves Apple Music to the widget on `ws://localhost:6790`. You don't need an Apple account or API key. It runs three hidden bridges:
   - The media bridge reads now playing (title, artwork, progress) from Windows' media controls. It's `edge-native.exe`, a small native program, or the PowerShell script `smtc.ps1` where the exe isn't there.
-  - `uia.ps1` (PowerShell) controls Apple Music through Windows UI Automation, the accessibility API screen readers use. This covers favorite, seeking and the library browser. It doesn't move your mouse or type.
+  - `uia.ps1` (PowerShell) controls Apple Music through Windows UI Automation, the accessibility API screen readers use. This covers favorite, shuffle, repeat, seeking and the library browser. It doesn't move your mouse or type.
   - The audio bridge captures what Windows is playing for the visualizer and sets Apple Music's volume in the Windows volume mixer. It's `edge-native.exe` as well, or the PowerShell script `audio.ps1` where the exe isn't there.
 - `widget/`: the iCUE widget.
 
@@ -15,6 +15,7 @@ Works with the Apple Music app from the Microsoft Store.
 
 It also partly works with [apple-music-rust](https://github.com/cheditx/apple-music-rust):
 - **Works:** now playing, play/pause, previous/next, seeking, the visualizer and volume.
+- **Shuffle and repeat** work from apple-music-rust 0.2.9, which offers them through Windows' media controls. That is what its project reports; it has not been tried on a real PC here yet. With an older version the two buttons don't show.
 - **Doesn't work:** favorite (the star) and the library: playlists, search, and playing or shuffling from them. The helper does these by reading the buttons in Apple's own window, and apple-music-rust gives other programs no way to reach them yet. The star stays greyed out and the library says Apple Music is not open.
 - **Close Apple's app first.** With both open, the widget shows whichever Windows lists first.
 - **Leave its Bit-perfect setting off** if you want the visualizer. It takes the sound card for itself, so there is nothing to capture.
@@ -31,6 +32,7 @@ It also partly works with [apple-music-rust](https://github.com/cheditx/apple-mu
   - **Favorites:** your Favorite Songs playlist.
   - **Playlists:** tap one to open it; ▶ plays it and the shuffle icon shuffles it.
   - **Search:** searches the whole Apple Music catalog.
+  - **Shuffle and repeat:** the two buttons at the bottom of the left column. Repeat goes off, all, one. They only show for a player that offers them.
   - On any song: tap the row or ▶ to play it, or tap **+** to add it to the queue. The bar at the bottom is a mini player.
 
 ## Good to know

@@ -128,6 +128,19 @@
   .nav svg { width: 5vh; height: 5vh; flex: 0 0 auto; }
   .nav.on { background: var(--panel); color: var(--text); }
   .nav.on svg { color: var(--accent); }
+  /* shuffle and repeat: at the foot of the column, only for a player that offers them */
+  #modes { margin-top: auto; display: flex; gap: .8vh; padding-top: 1.6vh; border-top: 1px solid var(--line); }
+  #modes[hidden], .mode[hidden] { display: none; }
+  .mode { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 2.2vh 0; border-radius: 2vh;
+    border: none; background: transparent; color: var(--muted); cursor: pointer; }
+  .mode svg { width: 5vh; height: 5vh; flex: 0 0 auto; }
+  .mode:active { background: var(--panel2); }
+  .mode.on { background: var(--panel); color: var(--text); }
+  .mode.on svg { color: var(--accent); }
+  /* repeat one: a 1 beside the icon, which is too small here to carry it; inside the icon where the column is narrow */
+  #rep-one, #rep-num { display: none; }
+  #rep-num { margin-left: 1vh; font-size: 4.6vh; font-weight: 700; line-height: 1; color: var(--accent); }
+  #btn-repeat.one #rep-num { display: block; }
 
   #pane { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
   #pane-head { display: flex; align-items: center; gap: 2.5vh; padding: 3.5vh 4vh 2vh; min-height: 16vh; }
@@ -205,6 +218,10 @@
     .nav span { display: none; }
     .nav { justify-content: center; padding: 2.4vh 0; }
     #btn-back { margin: 0 auto 2vh; }
+    #modes { flex-direction: column; padding-top: 1.1vh; }
+    #btn-repeat.one #rep-num { display: none; }
+    #btn-repeat.one #rep-one { display: inline; }
+    .mode { flex: 0 0 auto; padding: 2.4vh 0; }
     #mini-prog { display: none; }
     #mini-meta { flex: 1 1 auto; }
   }
@@ -296,6 +313,10 @@
       <button class="nav" data-sec="favorites"><svg viewBox="0 0 24 24" class="stroke"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8Z"/></svg><span>Favorites</span></button>
       <button class="nav" data-sec="playlists"><svg viewBox="0 0 24 24" class="stroke"><path d="M3 6h13M3 12h13M3 18h8M18 18V9l4-1"/><circle cx="16" cy="18" r="2"/></svg><span>Playlists</span></button>
       <button class="nav" data-sec="search"><svg viewBox="0 0 24 24" class="stroke"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></svg><span>Search</span></button>
+      <div id="modes" hidden>
+        <button class="mode" id="btn-shuffle" aria-label="Shuffle, off" aria-pressed="false" hidden><svg viewBox="0 0 24 24" class="stroke"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+        <button class="mode" id="btn-repeat" aria-label="Repeat, off" aria-pressed="false" hidden><svg viewBox="0 0 24 24" class="stroke"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/><path id="rep-one" d="M11 10h1v4"/></svg><span id="rep-num" aria-hidden="true">1</span></button>
+      </div>
     </div>
     <div id="pane">
       <div id="pane-head">
@@ -454,6 +475,20 @@
     $('btn-fav').disabled = !(ui && state.favorite !== null);
     $('btn-fav').classList.toggle('on', !!(ui && state.favorite));
 
+    // Shuffle and repeat, in the library's side column: each only for a player that offers it.
+    var canShuffle = !!(state && state.shuffleAvailable), canRepeat = !!(state && state.repeatAvailable);
+    var shuffleOn = canShuffle && !!state.shuffle, repeat = canRepeat && (state.repeat === 'all' || state.repeat === 'one') ? state.repeat : 'off';
+    $('modes').hidden = !(canShuffle || canRepeat);
+    $('btn-shuffle').hidden = !canShuffle;
+    $('btn-shuffle').classList.toggle('on', shuffleOn);
+    $('btn-shuffle').setAttribute('aria-pressed', shuffleOn ? 'true' : 'false');
+    $('btn-shuffle').setAttribute('aria-label', 'Shuffle, ' + (shuffleOn ? 'on' : 'off'));
+    $('btn-repeat').hidden = !canRepeat;
+    $('btn-repeat').classList.toggle('on', repeat !== 'off');
+    $('btn-repeat').classList.toggle('one', repeat === 'one');
+    $('btn-repeat').setAttribute('aria-pressed', repeat !== 'off' ? 'true' : 'false');
+    $('btn-repeat').setAttribute('aria-label', 'Repeat, ' + repeat);
+
     var showVol = !!(state && state.volumeAvailable);
     $('vol').hidden = !showVol;
     if (showVol && !volDragging) setVolUI(state.muted ? 0 : state.volume);
@@ -506,6 +541,8 @@
   $('mini-prev').addEventListener('click', function () { action('prev'); });
   $('mini-next').addEventListener('click', function () { action('next'); });
   $('btn-fav').addEventListener('click', function () { action('favorite'); });
+  $('btn-shuffle').addEventListener('click', function () { action('shuffle'); });
+  $('btn-repeat').addEventListener('click', function () { action('repeat'); });
 
   // seek bar
   var dragging = false, dragPos = 0;

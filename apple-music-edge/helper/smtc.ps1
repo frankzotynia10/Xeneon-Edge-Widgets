@@ -1,6 +1,7 @@
 # Bridge to Windows' media session API (SMTC) for the Apple Music Edge helper.
 # Writes one JSON line to stdout whenever the Apple Music session changes.
-# Reads commands from stdin, one per line: play, pause, toggle, next, prev, seek <seconds>.
+# Reads commands from stdin, one per line: play, pause, toggle, next, prev, seek <seconds>, shuffle on|off,
+# repeat off|one|all.
 param([string]$AppMatch = 'AppleMusic|iTunes|apple-music-rust')
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,10 @@ function Await($op, [Type]$type) {
 
 $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$RepeatT = [Windows.Media.MediaPlaybackAutoRepeatMode, Windows.Media, ContentType = WindowsRuntime]
+# Repeat as the widget's helper names it, and as Windows does.
+$RepeatModes = @{ off = $RepeatT::None; one = $RepeatT::Track; all = $RepeatT::List }
+$RepeatNames = @{ None = 'off'; Track = 'one'; List = 'all' }
 Add-Type -AssemblyName System.Drawing
 $ArtSize = 400
 $AsStreamForRead = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [Type[]]@([Windows.Storage.Streams.IInputStream]))
@@ -92,6 +97,17 @@ while ($true) {
             # Windows counts in 100 ns ticks. The [double] cast always reads "." as the decimal point.
             if (-not (Await ($s.TryChangePlaybackPositionAsync([long]([double]$arg * 1e7))) ([bool]))) { throw 'the player refused it' }
           }
+          # Both name what to change to, never "the other one": a line that comes twice, or late, must not flip it back.
+          'shuffle' {
+            $word = "$arg".Trim()
+            if ($word -ne 'on' -and $word -ne 'off') { throw "`"$word`" is not on or off" }
+            if (-not (Await ($s.TryChangeShuffleActiveAsync($word -eq 'on')) ([bool]))) { throw 'the player refused it' }
+          }
+          'repeat' {
+            $word = "$arg".Trim()
+            if (-not $RepeatModes.ContainsKey($word)) { throw "`"$word`" is not off, one or all" }
+            if (-not (Await ($s.TryChangeAutoRepeatModeAsync($RepeatModes[$word])) ([bool]))) { throw 'the player refused it' }
+          }
         }
       } catch { [Console]::Error.WriteLine("command $cmd failed: $($_.Exception.Message)") }
     }
@@ -124,12 +140,17 @@ while ($true) {
         $artRetryAt = (Get-Date).AddSeconds(2)
         if ($art) { $artChanged = $true }
       }
+      $shuffle = $pb.IsShuffleActive
+      if ($null -ne $shuffle) { $shuffle = [bool]$shuffle }
       $out = @{
         type = 'state'; active = $true
         app = $s.SourceAppUserModelId
         title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle
         status = [string]$pb.PlaybackStatus
         canNext = [bool]$pb.Controls.IsNextEnabled; canPrev = [bool]$pb.Controls.IsPreviousEnabled
+        canShuffle = [bool]$pb.Controls.IsShuffleEnabled; canRepeat = [bool]$pb.Controls.IsRepeatEnabled
+        # Both are null when the player doesn't say.
+        shuffle = $shuffle; repeat = $RepeatNames["$($pb.AutoRepeatMode)"]
         position = [math]::Round($tl.Position.TotalSeconds, 2)
         duration = [math]::Round(($tl.EndTime - $tl.StartTime).TotalSeconds, 2)
         updatedAt = $tl.LastUpdatedTime.ToUnixTimeMilliseconds()

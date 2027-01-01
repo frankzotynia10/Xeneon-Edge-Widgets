@@ -1,0 +1,3414 @@
+# Test vectors for edge-native's App launcher bridge, made by edge-native/tools/launcher-golden.ps1 from
+# launcher-edge/helper/launcher.ps1. Do not edit: run the harness again. It explains how they are made.
+# The parts of a line have a tab between them.
+#
+# place <variable> <folder>     the environment for all that follows, until the next "places"
+# broad <folder>                a folder that the script then takes as too broad to tell an app by
+# desk                          a new list of windows, for the lines below it
+# win <handle> <app id> <exe>   a window on it
+# find <id> <target> <handle>   the window Find-Window finds for an app with that id and target, or "-"
+# icon <width> <height> <pixels> <pixels>   what Windows hands over, and what SaveIcon puts in the PNG: blue, green,
+#                               red, alpha, in hex
+# every <hash>                  the same for an icon with every alpha (one to a row) and every colour: the FNV-1a hash
+#                               of what goes in the PNG
+# session <name>                a new start of the script
+# apps | app <id> <name> <target>      a new Start menu, and an app in it. Target "!": Windows can't be asked for it
+# windows | window <handle> <visible> <owner> <extended style, hex> <length of its title> <cloaked> <minimised>
+#   <process> <app id>          no windows, and one more window. "-": Windows can't be asked for it
+# process <number> <exe> <app id>      a process that can be opened
+# image <id> <error, hex> <width> <height> <pixels>    the icon Windows has for an app
+# line <text>                   a line from the helper
+# tick                          1.5 seconds without one
+# say <json>                    what the script then said
+# did <what> ...                and what it did
+places
+place	windir	D:\WINNT\
+place	ProgramFiles	D:\Programme
+place	ProgramFiles(x86)	
+place	LOCALAPPDATA	D:\UsÉr\Local\\
+place	APPDATA	
+broad	d:\winnt
+broad	d:\winnt\\system32
+broad	d:\winnt\\syswow64
+broad	d:\programme
+broad	d:\usér\local
+broad	d:\usér\local\\\programs
+broad	d:\usér\local\\\microsoft\windowsapps
+places
+place	windir	C:\Windows
+place	ProgramFiles	C:\Program Files
+place	ProgramFiles(x86)	C:\Program Files (x86)
+place	LOCALAPPDATA	C:\Users\me\AppData\Local
+place	APPDATA	C:\Users\me\AppData\Roaming\
+broad	c:\windows
+broad	c:\windows\system32
+broad	c:\windows\syswow64
+broad	c:\program files
+broad	c:\program files (x86)
+broad	c:\users\me\appdata\local
+broad	c:\users\me\appdata\local\programs
+broad	c:\users\me\appdata\local\microsoft\windowsapps
+broad	c:\users\me\appdata\roaming
+desk
+win	1	Maker.Player_abc!App	C:\Apps\Player\player.exe
+win	2		C:\Apps\Player\bin\host.exe
+win	3	maker.editor	C:\Windows\System32\host.exe
+win	4		C:\WINDOWS\system32\notes.exe
+win	5		
+win	6		C:\Users\me\AppData\Local\Programs\Chat\app-1.2\chat.exe
+win	7		C:\tool.exe
+win	8		C:\Apps\Über\日本.exe
+win	9	C:\Apps\Odd\odd.exe	C:\Other\odd.exe
+win	10		C:\Program Files\single.exe
+win	11		C:\Program Files\Suite\two.exe
+win	12		D:\Games\One\game.exe
+find	Maker.Player_abc!App		1
+find	MAKER.PLAYER_ABC!app	C:\nowhere\x.exe	1
+find	Maker.Player_abc	C:\Apps\Player\other.exe	1
+find	x	C:\Apps\Player\PLAYER.EXE	1
+find	x	C:\Apps\Play\player.exe	-
+find	x	C:\Apps\Player\bin\x.exe	2
+find	x	C:\Apps\x.exe	1
+find	x	C:\Windows\System32\x.exe	-
+find	x	C:\Windows\System32\NOTES.exe	4
+find	x	C:\Windows\x.exe	-
+find	x	C:\Users\me\AppData\Local\Programs\x.exe	-
+find	x	C:\Users\me\AppData\Local\Programs\Chat\update.exe	6
+find	x	C:\Users\me\AppData\Local\x.exe	-
+find	x	C:\Users\me\AppData\Local\Programs\Chat\app-1.1\chat.exe	-
+find	x	C:\tool.exe	7
+find	x	C:\other.exe	-
+find	x	c:\apps\üBER\日本.EXE	8
+find	x	C:\Apps\ÜBER\x.exe	8
+find	C:\Apps\Odd\odd.exe	C:\Apps\Odd\odd.exe	9
+find	x	C:\Program Files\x.exe	-
+find	x	C:\Program Files\Suite\x.exe	11
+find	x	C:\Program Files\single.exe	10
+find	x	D:\Games\x.exe	12
+find	x	D:\x.exe	-
+find	x		-
+find	{6D809377-6AF0-444B-8957-A3773F02200E}\Suite\x.exe	{6D809377-6AF0-444B-8957-A3773F02200E}\Suite\x.exe	-
+find	https://example.com/	https://example.com/	-
+find	x	Apps\Player\x.exe	-
+find	x	\\server\share\x.exe	-
+find	x	C:/Apps/Player/x.exe	-
+find	x	C:\Apps/Player/x.exe	1
+find	x	C:\Apps\\Player\\x.exe	1
+find	x	C:\\Apps\Player\x.exe	1
+find	x	C:\Apps\Player\	1
+find	x	C:\Apps\Player\bin\..\x.exe	-
+find	x	C:\Apps\Player\x.exe --flag	1
+find	x	C:\Apps\Player \x.exe	-
+find	x	C:\Windows\\System32\x.exe	-
+find	x	 C:\Apps\Player\x.exe	-
+find	x	CC:\Apps\Player\x.exe	-
+find	x	é:\Apps\x.exe	-
+find		C:\Apps\Player\player.exe	1
+find			-
+desk
+win	1		C:\Users\me\AppData\Roaming\three.exe
+win	2		C:\Users\me\AppData\Local\update.exe
+win	3	a.one!APP	
+win	4		C:\Apps\two.exe
+win	5		C:\Windows\one.exe
+win	6	A.One!App	C:\Users\me\AppData\Roaming\three.exe
+win	7		C:\Program Files\one.exe
+find	a.one!APP	C:\Ü\ONE.EXE	3
+find	A.One!App	C:\Program Files (x86)\ONE.EXE	3
+find	C.Three_x!App	C:\Apps\ONE.EXE	4
+find	b.two	C:\Program Files (x86)\one.exe	-
+find	b.two	C:\Apps\update.exe	4
+find	D.Ü	C:\Program Files\three.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\ONE.EXE	-
+find	F	C:\Apps\three.exe	4
+find	E.Five	C:\Users\me\AppData\Roaming\Two\ONE.EXE	-
+find	d.ü	C:\Users\me\AppData\Local\two.exe	-
+find	b.two	C:\Users\me\AppData\Local\Programs\two.exe	-
+find	D.Ü	c:\apps\ONE\one.exe	-
+find	E.Five		-
+find	d.ü	C:\Users\me\AppData\Local\Programs\Two\one.exe	-
+find	d.ü	C:\Program Files (x86)\Two\update.exe	-
+find	E.Five	C:\Users\me\AppData\Local\Microsoft\WindowsApps\three.exe	-
+desk
+win	1	a.one!APP	
+win	2		C:\Program Files (x86)\ü.exe
+win	3	B.Two	C:\Apps\One\update.exe
+win	4		C:\Windows\Sub\one.exe
+win	5		C:\Program Files (x86)\three.exe
+find	E.Five	C:\Apps\One\two.exe	3
+find	A.One!App	C:\Apps\One\bin\ü.exe	1
+find	a.one!APP	D:\two.exe	1
+find	d.ü		-
+find	B.Two		3
+find	A.One!App	C:\Ü\ü.exe	1
+find	B.Two	D:\three.exe	3
+find	B.Two	C:\Users\me\AppData\Roaming\two.exe	3
+find	E.Five	C:\Ü\three.exe	-
+find	F	C:\Apps\two.exe	3
+find	D.Ü		-
+find	B.Two	C:\Users\me\AppData\Local\ONE.EXE	3
+find	C.Three_x!App	C:\Apps\One\three.exe	3
+find	C.Three_x!App	C:\Windows\ü.exe	-
+find	D.Ü		-
+find	A.One!App	C:\Program Files (x86)\ONE.EXE	1
+desk
+win	1		C:\Users\me\AppData\Local\Programs\Two\update.exe
+win	2		C:\Users\me\AppData\Roaming\one.exe
+win	3		C:\Windows\System32\two.exe
+win	4		C:\Users\me\AppData\Local\Programs\Two\three.exe
+win	5		C:\Program Files (x86)\Two\one.exe
+win	6		C:\Users\me\AppData\Roaming\two.exe
+find	a.one!APP	C:\Users\me\AppData\Local\Microsoft\WindowsApps\three.exe	-
+find	d.ü	C:\Users\me\AppData\Local\Programs\Two\ONE.EXE	1
+find	C.Three_x!App	C:\Apps\three.exe	-
+find	F	C:\Windows\Sub\ONE.EXE	-
+find	b.two	C:\Users\me\AppData\Roaming\update.exe	-
+find	F	C:\Users\me\AppData\Roaming\Two\update.exe	-
+find	b.two	C:\Program Files (x86)\three.exe	-
+find	b.two	C:\Apps\OneTwo\three.exe	-
+find	d.ü	C:\Windows\Sub\ü.exe	-
+find	C.Three_x!App	C:\Users\me\AppData\Local\Microsoft\WindowsApps\ONE.EXE	-
+find	A.One!App	C:\Program Files\ü.exe	-
+find	A.One!App	C:\Apps\One\update.exe	-
+find	A.One!App	C:\Windows\Sub\ONE.EXE	-
+find	b.two	C:\Users\me\AppData\Local\Programs\Two\ü.exe	1
+find	A.One!App	C:\Apps\update.exe	-
+find	a.one!APP	C:\Apps\One\bin\ONE.EXE	-
+desk
+win	1	b.two	C:\Ü\three.exe
+win	2		C:\Apps\One\bin\ONE.EXE
+win	3		C:\Apps\One\one.exe
+find	B.Two	C:\Apps\One\bin\ü.exe	1
+find	F	C:\Program Files (x86)\ONE.EXE	-
+find	E.Five	D:\update.exe	-
+find	a.one!APP	C:\Program Files\update.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe	1
+find	B.Two		1
+find	B.Two	C:\Ü\ü.exe	1
+find	b.two	C:\Program Files\three.exe	1
+find	D.Ü	C:\Apps\One\one.exe	3
+find	F	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe	-
+find	A.One!App	D:\two.exe	-
+find	D.Ü	C:\Apps\One\bin\two.exe	2
+find	B.Two	C:\Users\me\AppData\Local\Programs\two.exe	1
+find	E.Five	C:\Windows\System32\three.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\three.exe	1
+find	B.Two	C:\Apps\OneTwo\three.exe	1
+desk
+win	1		C:\Users\me\AppData\Local\two.exe
+win	2		
+find	E.Five	D:\update.exe	-
+find	F		-
+find	d.ü	C:\Program Files (x86)\ONE.EXE	-
+find	d.ü	C:\Apps\One\bin\ONE.EXE	-
+find	D.Ü	C:\Program Files (x86)\three.exe	-
+find	A.One!App		-
+find	b.two	D:\update.exe	-
+find	d.ü		-
+find	A.One!App	C:\Apps\One\bin\ONE.EXE	-
+find	a.one!APP	C:\Windows\System32\ü.exe	-
+find	F	C:\Users\me\AppData\Local\Programs\Two\update.exe	-
+find	F	C:\Apps\One\three.exe	-
+find	E.Five	C:\Apps\One\bin\two.exe	-
+find	D.Ü	D:\one.exe	-
+find	C.Three_x!App	c:\apps\ONE\three.exe	-
+find	E.Five	C:\Program Files\ONE.EXE	-
+desk
+win	1		
+win	2	d.ü	C:\Apps\One\ONE.EXE
+win	3		C:\Apps\OneTwo\one.exe
+win	4		C:\Windows\Sub\two.exe
+win	5		C:\Windows\System32\ONE.EXE
+win	6	A.One!App	C:\Program Files\three.exe
+win	7		D:\two.exe
+win	8	D.Ü	C:\Users\me\AppData\Roaming\Two\ü.exe
+find	E.Five	D:\ONE.EXE	-
+find	C.Three_x!App	D:\update.exe	-
+find	d.ü	C:\Apps\OneTwo\ONE.EXE	2
+find	D.Ü	C:\Users\me\AppData\Roaming\ONE.EXE	2
+find	C.Three_x!App	C:\Program Files\ü.exe	-
+find	b.two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\ü.exe	-
+find	d.ü	C:\Windows\three.exe	2
+find	b.two	C:\Windows\Sub\two.exe	4
+find	d.ü		2
+find	b.two	C:\Users\me\AppData\Roaming\update.exe	-
+find	B.Two	C:\Apps\One\ü.exe	2
+find	d.ü	C:\Program Files\ü.exe	2
+find	C.Three_x!App	C:\Users\me\AppData\Local\two.exe	-
+find	d.ü	C:\Windows\System32\ü.exe	2
+find	a.one!APP		6
+find	C.Three_x!App		-
+desk
+win	1	b.two	C:\Users\me\AppData\Roaming\Two\ü.exe
+win	2	a.one!APP	C:\Apps\OneTwo\one.exe
+win	3		
+win	4	b.two	C:\Program Files\update.exe
+win	5	b.two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe
+find	b.two	C:\Users\me\AppData\Roaming\Two\ONE.EXE	1
+find	A.One!App		2
+find	F	C:\Apps\One\one.exe	-
+find	b.two	C:\Apps\OneTwo\update.exe	1
+find	B.Two	C:\Users\me\AppData\Roaming\update.exe	1
+find	E.Five	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe	5
+find	d.ü	C:\Users\me\AppData\Roaming\ü.exe	-
+find	C.Three_x!App	C:\Program Files (x86)\ü.exe	-
+find	B.Two	C:\Users\me\AppData\Roaming\Two\ONE.EXE	1
+find	D.Ü	C:\Ü\update.exe	-
+find	d.ü	C:\Windows\System32\one.exe	-
+find	D.Ü	C:\Ü\three.exe	-
+find	B.Two	C:\Apps\One\bin\update.exe	1
+find	A.One!App	C:\Program Files\two.exe	2
+find	A.One!App	C:\Program Files\update.exe	2
+find	d.ü	C:\Users\me\AppData\Local\Programs\two.exe	-
+desk
+win	1		
+win	2		C:\Apps\One\bin\three.exe
+win	3		C:\Users\me\AppData\Local\Microsoft\WindowsApps\ONE.EXE
+find	A.One!App		-
+find	E.Five	C:\Program Files\update.exe	-
+find	D.Ü	C:\Program Files\ü.exe	-
+find	B.Two		-
+find	B.Two		-
+find	d.ü	C:\Users\me\AppData\Roaming\one.exe	-
+find	d.ü	C:\Windows\System32\two.exe	-
+find	a.one!APP	C:\Program Files (x86)\Two\one.exe	-
+find	a.one!APP	C:\Users\me\AppData\Local\ONE.EXE	-
+find	F	C:\Apps\One\one.exe	2
+find	D.Ü	D:\ONE.EXE	-
+find	d.ü	C:\Users\me\AppData\Local\Programs\Two\one.exe	-
+find	b.two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe	-
+find	F	C:\Apps\One\one.exe	2
+find	A.One!App	C:\Ü\one.exe	-
+find	F	C:\Windows\System32\ü.exe	-
+desk
+win	1		C:\Windows\ü.exe
+win	2	A.One!App	C:\Ü\one.exe
+win	3		C:\Users\me\AppData\Roaming\update.exe
+win	4		C:\Apps\one.exe
+win	5	D.Ü	C:\Apps\OneTwo\ONE.EXE
+find	A.One!App		2
+find	F	C:\Windows\Sub\one.exe	-
+find	F	C:\Windows\System32\three.exe	-
+find	d.ü	C:\Windows\System32\update.exe	5
+find	a.one!APP	C:\Apps\three.exe	2
+find	d.ü	C:\Apps\OneTwo\ü.exe	5
+find	b.two	C:\Apps\two.exe	4
+find	b.two	C:\Users\me\AppData\Local\Programs\ONE.EXE	-
+find	A.One!App	c:\apps\ONE\one.exe	2
+find	D.Ü	C:\Users\me\AppData\Local\Programs\ü.exe	5
+find	B.Two	c:\apps\ONE\ONE.EXE	-
+find	F		-
+find	E.Five	C:\Users\me\AppData\Roaming\Two\two.exe	-
+find	d.ü	C:\Windows\two.exe	5
+find	d.ü	C:\Users\me\AppData\Local\Microsoft\WindowsApps\one.exe	5
+find	D.Ü	C:\Apps\One\bin\three.exe	5
+desk
+win	1	F	
+win	2		C:\Apps\One\one.exe
+win	3		
+win	4	a.one!APP	C:\Program Files (x86)\ONE.EXE
+win	5		C:\Users\me\AppData\Roaming\Two\three.exe
+win	6	A.One!App	
+find	b.two	C:\Apps\ONE.EXE	2
+find	b.two	C:\Users\me\AppData\Roaming\Two\three.exe	5
+find	B.Two	C:\Apps\One\bin\one.exe	-
+find	E.Five	C:\Users\me\AppData\Local\Programs\Two\ONE.EXE	-
+find	B.Two	C:\Ü\ONE.EXE	-
+find	d.ü	C:\Windows\one.exe	-
+find	a.one!APP	C:\Ü\ü.exe	4
+find	F	C:\Windows\ü.exe	1
+find	D.Ü	C:\Users\me\AppData\Local\update.exe	-
+find	C.Three_x!App		-
+find	E.Five	C:\Apps\OneTwo\ONE.EXE	-
+find	B.Two	c:\apps\ONE\update.exe	2
+find	E.Five	C:\Windows\ONE.EXE	-
+find	E.Five	C:\Users\me\AppData\Roaming\Two\one.exe	5
+find	C.Three_x!App	C:\Users\me\AppData\Local\Programs\two.exe	-
+find	F	C:\Users\me\AppData\Local\update.exe	1
+desk
+win	1		C:\Windows\System32\ü.exe
+win	2	D.Ü	C:\Apps\One\bin\one.exe
+win	3		C:\Apps\One\bin\two.exe
+find	D.Ü		2
+find	A.One!App		-
+find	a.one!APP	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe	-
+find	B.Two		-
+find	E.Five	C:\Windows\Sub\ONE.EXE	-
+find	b.two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\ü.exe	-
+find	D.Ü	C:\Users\me\AppData\Roaming\ONE.EXE	2
+find	b.two	C:\Windows\Sub\three.exe	-
+find	C.Three_x!App	C:\Apps\One\ü.exe	2
+find	d.ü	C:\Apps\One\two.exe	2
+find	d.ü	C:\Apps\One\bin\one.exe	2
+find	D.Ü	C:\Windows\System32\update.exe	2
+find	E.Five	C:\Ü\ONE.EXE	-
+find	d.ü	C:\Windows\three.exe	2
+find	a.one!APP	C:\Users\me\AppData\Local\three.exe	-
+find	C.Three_x!App	C:\Program Files (x86)\Two\ONE.EXE	-
+desk
+win	1		C:\Users\me\AppData\Local\Programs\Two\three.exe
+win	2		C:\Users\me\AppData\Local\update.exe
+find	d.ü	C:\Users\me\AppData\Local\Programs\Two\three.exe	1
+find	d.ü	C:\Program Files (x86)\three.exe	-
+find	B.Two	C:\Apps\One\one.exe	-
+find	F	C:\Users\me\AppData\Local\Programs\Two\update.exe	1
+find	b.two	C:\Apps\OneTwo\ü.exe	-
+find	B.Two	C:\Apps\OneTwo\three.exe	-
+find	E.Five	C:\Users\me\AppData\Local\Microsoft\WindowsApps\three.exe	-
+find	A.One!App		-
+find	C.Three_x!App	C:\Apps\OneTwo\ü.exe	-
+find	E.Five	C:\Program Files (x86)\Two\ONE.EXE	-
+find	a.one!APP	C:\Users\me\AppData\Local\ONE.EXE	-
+find	B.Two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\one.exe	-
+find	C.Three_x!App	D:\one.exe	-
+find	C.Three_x!App		-
+find	b.two	D:\ONE.EXE	-
+find	a.one!APP	C:\Users\me\AppData\Roaming\ONE.EXE	-
+desk
+win	1	D.Ü	C:\Apps\One\bin\update.exe
+win	2		C:\Windows\Sub\three.exe
+win	3	F	c:\apps\ONE\three.exe
+win	4		C:\Program Files (x86)\update.exe
+find	A.One!App	C:\Users\me\AppData\Roaming\Two\ONE.EXE	-
+find	F		3
+find	A.One!App	C:\Apps\two.exe	1
+find	D.Ü	C:\Users\me\AppData\Local\one.exe	1
+find	d.ü	c:\apps\ONE\two.exe	1
+find	B.Two	C:\Apps\OneTwo\one.exe	-
+find	F		3
+find	d.ü	C:\Ü\one.exe	1
+find	D.Ü	C:\Windows\System32\three.exe	1
+find	F	C:\Users\me\AppData\Local\Microsoft\WindowsApps\one.exe	3
+find	A.One!App	C:\Apps\One\one.exe	1
+find	d.ü		1
+find	d.ü	C:\Windows\System32\update.exe	1
+find	D.Ü	C:\Users\me\AppData\Local\Programs\Two\one.exe	1
+find	d.ü	C:\Users\me\AppData\Local\Programs\two.exe	1
+find	a.one!APP	C:\Windows\Sub\three.exe	2
+desk
+win	1	D.Ü	C:\Users\me\AppData\Local\Programs\one.exe
+win	2	E.Five	C:\Windows\one.exe
+win	3		C:\Windows\one.exe
+win	4	D.Ü	C:\Users\me\AppData\Roaming\Two\three.exe
+find	E.Five	C:\Apps\One\bin\two.exe	2
+find	C.Three_x!App	C:\Apps\One\bin\three.exe	-
+find	F	C:\Users\me\AppData\Roaming\Two\three.exe	4
+find	b.two	c:\apps\ONE\update.exe	-
+find	b.two	C:\Program Files (x86)\one.exe	-
+find	B.Two	D:\update.exe	-
+find	d.ü	C:\Program Files (x86)\three.exe	1
+find	D.Ü	C:\Apps\ONE.EXE	1
+find	d.ü	C:\Apps\OneTwo\update.exe	1
+find	C.Three_x!App		-
+find	D.Ü	C:\Program Files\update.exe	1
+find	A.One!App	C:\Windows\one.exe	2
+find	B.Two		-
+find	A.One!App	C:\Apps\two.exe	-
+find	B.Two	C:\Program Files\update.exe	-
+find	D.Ü	D:\update.exe	1
+desk
+win	1	a.one!APP	C:\Users\me\AppData\Roaming\Two\ONE.EXE
+win	2		D:\three.exe
+find	a.one!APP	D:\ü.exe	1
+find	B.Two	C:\Ü\ü.exe	-
+find	a.one!APP		1
+find	D.Ü	C:\Windows\Sub\one.exe	-
+find	A.One!App	c:\apps\ONE\one.exe	1
+find	a.one!APP	C:\Program Files (x86)\Two\update.exe	1
+find	a.one!APP	C:\Windows\Sub\two.exe	1
+find	E.Five	C:\Users\me\AppData\Local\one.exe	-
+find	b.two	C:\Users\me\AppData\Local\Programs\one.exe	-
+find	F	C:\Apps\three.exe	-
+find	C.Three_x!App	C:\Program Files (x86)\Two\ü.exe	-
+find	A.One!App	C:\Ü\ONE.EXE	1
+find	F	C:\Apps\One\one.exe	-
+find	D.Ü	C:\Apps\One\two.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Programs\one.exe	-
+find	a.one!APP	C:\Program Files (x86)\ü.exe	1
+desk
+win	1	B.Two	C:\Apps\One\ONE.EXE
+win	2		C:\Users\me\AppData\Local\Programs\Two\one.exe
+win	3		C:\Apps\OneTwo\three.exe
+find	a.one!APP	C:\Users\me\AppData\Local\Programs\Two\ü.exe	2
+find	F	C:\Program Files (x86)\Two\ü.exe	-
+find	B.Two	C:\Windows\Sub\update.exe	1
+find	E.Five	C:\Windows\Sub\update.exe	-
+find	E.Five	C:\Apps\ONE.EXE	1
+find	A.One!App	C:\Apps\OneTwo\ü.exe	3
+find	E.Five	C:\Program Files (x86)\Two\two.exe	-
+find	C.Three_x!App	C:\Ü\one.exe	-
+find	B.Two	C:\Users\me\AppData\Roaming\Two\ü.exe	1
+find	d.ü	C:\Users\me\AppData\Local\two.exe	-
+find	E.Five	C:\Windows\System32\three.exe	-
+find	E.Five	C:\Apps\One\bin\ü.exe	-
+find	b.two	C:\Users\me\AppData\Local\Programs\Two\ü.exe	1
+find	b.two	C:\Program Files\ONE.EXE	1
+find	b.two		1
+find	B.Two	C:\Users\me\AppData\Local\Programs\ONE.EXE	1
+desk
+win	1	b.two	C:\Program Files (x86)\three.exe
+win	2	A.One!App	C:\Windows\System32\update.exe
+find	d.ü	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe	-
+find	d.ü	C:\Windows\System32\ü.exe	-
+find	d.ü		-
+find	a.one!APP	C:\Program Files (x86)\Two\one.exe	2
+find	E.Five	C:\Windows\Sub\two.exe	-
+find	C.Three_x!App	C:\Windows\one.exe	-
+find	D.Ü	C:\Apps\One\three.exe	-
+find	F	C:\Apps\three.exe	-
+find	d.ü	C:\Windows\ü.exe	-
+find	b.two	C:\Apps\One\bin\ü.exe	1
+find	d.ü		-
+find	D.Ü	C:\Program Files (x86)\ONE.EXE	-
+find	a.one!APP	C:\Program Files (x86)\Two\ONE.EXE	2
+find	E.Five	C:\Users\me\AppData\Roaming\Two\ü.exe	-
+find	d.ü	C:\Users\me\AppData\Roaming\two.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Programs\Two\ü.exe	1
+desk
+win	1		C:\Apps\One\bin\two.exe
+win	2		C:\Users\me\AppData\Roaming\Two\ü.exe
+win	3		
+win	4	a.one!APP	C:\Program Files\ONE.EXE
+win	5		C:\Users\me\AppData\Local\Microsoft\WindowsApps\update.exe
+win	6		C:\Users\me\AppData\Local\Programs\ü.exe
+win	7		C:\Program Files (x86)\update.exe
+win	8		C:\Users\me\AppData\Local\Microsoft\WindowsApps\one.exe
+find	b.two		-
+find	C.Three_x!App	C:\Users\me\AppData\Local\ONE.EXE	-
+find	A.One!App	C:\Apps\OneTwo\two.exe	4
+find	C.Three_x!App	D:\update.exe	-
+find	d.ü	C:\Users\me\AppData\Roaming\Two\three.exe	2
+find	d.ü	D:\update.exe	-
+find	D.Ü	c:\apps\ONE\update.exe	1
+find	b.two	C:\Users\me\AppData\Local\Programs\Two\one.exe	-
+find	F	C:\Apps\One\three.exe	1
+find	A.One!App	C:\Apps\One\bin\ü.exe	4
+find	B.Two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\ONE.EXE	8
+find	C.Three_x!App	C:\Windows\System32\update.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Microsoft\WindowsApps\ü.exe	-
+find	b.two	D:\one.exe	-
+find	E.Five	C:\Apps\One\ONE.EXE	1
+find	F	C:\Windows\System32\update.exe	-
+desk
+win	1	d.ü	C:\Apps\update.exe
+win	2		C:\Users\me\AppData\Roaming\Two\ONE.EXE
+find	D.Ü	C:\Program Files (x86)\ONE.EXE	1
+find	D.Ü	D:\three.exe	1
+find	A.One!App	C:\Apps\One\update.exe	-
+find	A.One!App	C:\Users\me\AppData\Roaming\two.exe	-
+find	A.One!App	C:\Windows\System32\update.exe	-
+find	b.two	C:\Apps\One\bin\one.exe	-
+find	C.Three_x!App	C:\Users\me\AppData\Roaming\Two\ONE.EXE	2
+find	F	C:\Apps\One\bin\three.exe	-
+find	b.two	C:\Apps\OneTwo\three.exe	-
+find	a.one!APP	c:\apps\ONE\update.exe	-
+find	C.Three_x!App	C:\Apps\OneTwo\two.exe	-
+find	F	C:\Users\me\AppData\Local\one.exe	-
+find	C.Three_x!App	C:\Program Files\ONE.EXE	-
+find	D.Ü	C:\Windows\System32\ü.exe	1
+find	C.Three_x!App	C:\Users\me\AppData\Local\Programs\two.exe	-
+find	F	C:\Apps\OneTwo\ONE.EXE	-
+desk
+win	1		C:\Apps\One\ü.exe
+win	2	A.One!App	C:\Program Files (x86)\two.exe
+win	3		C:\Apps\One\bin\one.exe
+win	4		D:\ü.exe
+win	5		
+find	b.two	C:\Windows\Sub\one.exe	-
+find	A.One!App	C:\Users\me\AppData\Roaming\two.exe	2
+find	F		-
+find	C.Three_x!App	C:\Ü\one.exe	-
+find	D.Ü	C:\Users\me\AppData\Local\Microsoft\WindowsApps\three.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Programs\three.exe	-
+find	E.Five	C:\Apps\OneTwo\ONE.EXE	-
+find	b.two	C:\Apps\One\bin\update.exe	3
+find	E.Five	C:\Program Files (x86)\one.exe	-
+find	C.Three_x!App		-
+find	E.Five	C:\Windows\Sub\one.exe	-
+find	d.ü	C:\Apps\OneTwo\one.exe	-
+find	B.Two	C:\Windows\ONE.EXE	-
+find	C.Three_x!App	C:\Ü\ü.exe	-
+find	E.Five	c:\apps\ONE\ü.exe	1
+find	D.Ü	C:\Apps\One\three.exe	1
+desk
+win	1		
+win	2		C:\Users\me\AppData\Local\Programs\Two\update.exe
+find	E.Five	C:\Users\me\AppData\Roaming\update.exe	-
+find	a.one!APP	C:\Users\me\AppData\Local\Microsoft\WindowsApps\one.exe	-
+find	a.one!APP	C:\Apps\One\bin\three.exe	-
+find	E.Five	C:\Ü\ü.exe	-
+find	B.Two	C:\Users\me\AppData\Roaming\Two\ONE.EXE	-
+find	a.one!APP	C:\Apps\One\one.exe	-
+find	D.Ü	C:\Apps\One\update.exe	-
+find	a.one!APP	C:\Users\me\AppData\Roaming\Two\two.exe	-
+find	d.ü	C:\Apps\OneTwo\two.exe	-
+find	b.two	C:\Apps\One\three.exe	-
+find	C.Three_x!App	C:\Users\me\AppData\Local\Programs\three.exe	-
+find	a.one!APP	C:\Program Files\ONE.EXE	-
+find	F	C:\Users\me\AppData\Local\Programs\Two\ü.exe	2
+find	B.Two	c:\apps\ONE\two.exe	-
+find	B.Two	C:\Users\me\AppData\Local\Programs\ü.exe	-
+find	d.ü	C:\Apps\One\bin\ü.exe	-
+desk
+win	1		C:\Apps\One\ü.exe
+win	2		C:\Windows\System32\ü.exe
+win	3		C:\Windows\System32\two.exe
+win	4	a.one!APP	C:\Program Files\two.exe
+win	5		C:\Program Files (x86)\Two\update.exe
+win	6		C:\Apps\One\ü.exe
+find	d.ü	C:\Windows\Sub\ONE.EXE	-
+find	B.Two	C:\Windows\System32\ü.exe	2
+find	C.Three_x!App	C:\Program Files (x86)\one.exe	-
+find	b.two	C:\Windows\System32\two.exe	3
+find	d.ü	C:\Users\me\AppData\Local\one.exe	-
+find	E.Five	c:\apps\ONE\two.exe	1
+find	D.Ü	C:\Windows\three.exe	-
+find	D.Ü	C:\Apps\One\bin\update.exe	-
+find	E.Five	C:\Users\me\AppData\Local\Microsoft\WindowsApps\update.exe	-
+find	d.ü	C:\Users\me\AppData\Roaming\Two\one.exe	-
+find	b.two	C:\Program Files (x86)\two.exe	-
+find	B.Two	C:\Users\me\AppData\Roaming\Two\ONE.EXE	-
+find	C.Three_x!App	C:\Windows\Sub\one.exe	-
+find	D.Ü	c:\apps\ONE\two.exe	1
+find	b.two	C:\Apps\OneTwo\ONE.EXE	-
+find	D.Ü	C:\Apps\OneTwo\update.exe	-
+desk
+win	1	A.One!App	c:\apps\ONE\two.exe
+win	2	a.one!APP	C:\Apps\One\update.exe
+win	3		C:\Apps\two.exe
+win	4	D.Ü	
+find	b.two	D:\one.exe	-
+find	E.Five	C:\Apps\OneTwo\update.exe	-
+find	b.two	C:\Apps\One\bin\update.exe	-
+find	D.Ü	C:\Users\me\AppData\Roaming\Two\one.exe	4
+find	a.one!APP	C:\Users\me\AppData\Local\Programs\Two\ONE.EXE	1
+find	C.Three_x!App	C:\Windows\Sub\update.exe	-
+find	b.two	C:\Apps\OneTwo\ü.exe	-
+find	b.two	C:\Apps\One\ONE.EXE	1
+find	a.one!APP	C:\Program Files\ü.exe	1
+find	E.Five	D:\update.exe	-
+find	E.Five		-
+find	D.Ü	C:\Users\me\AppData\Roaming\Two\ü.exe	4
+find	d.ü	C:\Windows\Sub\ü.exe	4
+find	C.Three_x!App	C:\Ü\ONE.EXE	-
+find	A.One!App	C:\Apps\update.exe	1
+find	A.One!App	C:\Users\me\AppData\Local\Microsoft\WindowsApps\two.exe	1
+desk
+win	1	b.two	
+win	2		C:\Users\me\AppData\Local\Programs\one.exe
+win	3		C:\Windows\Sub\two.exe
+win	4	F	D:\ONE.EXE
+win	5	C.Three_x!App	C:\Apps\one.exe
+find	b.two	C:\Windows\two.exe	1
+find	B.Two	C:\Windows\update.exe	1
+find	B.Two	C:\Apps\ü.exe	1
+find	a.one!APP	C:\Users\me\AppData\Roaming\ONE.EXE	-
+find	D.Ü	C:\Ü\two.exe	-
+find	A.One!App	C:\Apps\OneTwo\update.exe	-
+find	F	C:\Apps\One\bin\one.exe	4
+find	d.ü	C:\Ü\update.exe	-
+find	a.one!APP	C:\Apps\update.exe	5
+find	A.One!App		-
+find	a.one!APP	C:\Apps\One\ONE.EXE	-
+find	F	C:\Program Files\two.exe	4
+find	A.One!App	C:\Ü\one.exe	-
+find	C.Three_x!App	C:\Apps\ONE.EXE	5
+find	F	C:\Users\me\AppData\Roaming\update.exe	4
+find	D.Ü	c:\apps\ONE\ONE.EXE	-
+desk
+win	1		C:\Program Files (x86)\update.exe
+win	2		D:\ü.exe
+find	C.Three_x!App	C:\Users\me\AppData\Roaming\Two\ONE.EXE	-
+find	b.two	C:\Users\me\AppData\Local\three.exe	-
+find	E.Five	C:\Ü\two.exe	-
+find	d.ü	C:\Users\me\AppData\Local\Microsoft\WindowsApps\ü.exe	-
+find	B.Two	C:\Program Files\update.exe	-
+find	C.Three_x!App	C:\Program Files\three.exe	-
+find	F	C:\Users\me\AppData\Roaming\Two\one.exe	-
+find	B.Two	C:\Users\me\AppData\Roaming\ONE.EXE	-
+find	b.two	C:\Users\me\AppData\Local\Programs\Two\ü.exe	-
+find	F	C:\Apps\one.exe	-
+find	A.One!App	C:\Users\me\AppData\Local\Programs\update.exe	-
+find	d.ü	C:\Users\me\AppData\Local\Programs\Two\three.exe	-
+find	C.Three_x!App	C:\Program Files\ü.exe	-
+find	C.Three_x!App	C:\Windows\Sub\one.exe	-
+find	F	C:\Program Files\ONE.EXE	-
+find	F	c:\apps\ONE\one.exe	-
+icon	1	1	000000ff	ffffffff
+icon	1	1	010101ff	fefefeff
+icon	1	1	1e1e1eff	e1e1e1ff
+icon	1	1	3a3a3aff	c5c5c5ff
+icon	1	1	3b3b3bff	c4c4c4ff
+icon	1	1	3c3c3cff	3c3c3cff
+icon	1	1	3d3d3dff	3d3d3dff
+icon	1	1	3e3e3eff	3e3e3eff
+icon	1	1	808080ff	808080ff
+icon	1	1	ffffffff	ffffffff
+icon	1	1	0a0a26ff	f5f5d9ff
+icon	1	1	260a0aff	d9f5f5ff
+icon	1	1	0a260aff	f5d9f5ff
+icon	1	1	0a0a27ff	f5f5d8ff
+icon	1	1	270a0aff	d8f5f5ff
+icon	1	1	0a270aff	f5d8f5ff
+icon	1	1	0a0a28ff	0a0a28ff
+icon	1	1	280a0aff	280a0aff
+icon	1	1	0a280aff	0a280aff
+icon	1	1	0a0a29ff	0a0a29ff
+icon	1	1	290a0aff	290a0aff
+icon	1	1	0a290aff	0a290aff
+icon	1	1	0a0a2aff	0a0a2aff
+icon	1	1	2a0a0aff	2a0a0aff
+icon	1	1	0a2a0aff	0a2a0aff
+icon	1	1	00000000	ffffffff
+icon	2	1	09080700c8dcf0ff	09080700c8dcf0ff
+icon	2	1	c8beb400050505ff	37414b00fafafaff
+icon	1	1	00000001	00000001
+icon	2	1	09080701c8dcf0ff	ffffff01c8dcf0ff
+icon	2	1	c8beb401050505ff	00000001fafafaff
+icon	1	1	00000002	00000002
+icon	2	1	09080702c8dcf0ff	ffffff02c8dcf0ff
+icon	2	1	c8beb402050505ff	00000002fafafaff
+icon	1	1	0000007f	0000007f
+icon	2	1	0908077fc8dcf0ff	12100e7fc8dcf0ff
+icon	2	1	c8beb47f050505ff	0000007ffafafaff
+icon	1	1	00000080	ffffff80
+icon	2	1	09080780c8dcf0ff	110f0d80c8dcf0ff
+icon	2	1	c8beb480050505ff	ffffff80050505ff
+icon	1	1	00000081	ffffff81
+icon	2	1	09080781c8dcf0ff	110f0d81c8dcf0ff
+icon	2	1	c8beb481050505ff	ffffff81050505ff
+icon	1	1	000000fe	fffffffe
+icon	2	1	090807fec8dcf0ff	090807fec8dcf0ff
+icon	2	1	c8beb4fe050505ff	c8beb4fe050505ff
+icon	1	1	000000ff	ffffffff
+icon	2	1	090807ffc8dcf0ff	090807ffc8dcf0ff
+icon	2	1	c8beb4ff050505ff	c8beb4ff050505ff
+icon	2	1	3b3b3bff3d3d3dff	3b3b3bff3d3d3dff
+icon	3	1	000000ff5a5a5aff5a5a5aff	000000ff5a5a5aff5a5a5aff
+icon	2	2	000000ff00005aff000000ff00001dff	ffffffffffffa5ffffffffffffffe2ff
+icon	1	1	00000000	ffffffff
+icon	2	1	141414001e1e1e00	ebebebffe1e1e1ff
+icon	2	1	1478dc00faf0e600	1478dcfffaf0e6ff
+icon	6	3	242424ff00000000151515ff000000001717176800000000141414da0c0c0ccc303030d700000000202020b50101011b00000000292929c3292929e8000000000000000005050520	dbdbdbffffffff00eaeaeaffffffff00c7c7c768ffffff00e8e8e8daf0f0f0ccc7c7c7d7ffffff00d2d2d2b5f6f6f61bffffff00cacacac3d2d2d2e8ffffff00ffffff00d8d8d820
+icon	1	5	7d929ecec73b0c7052c636000804ee00fef76700	9ab4c3ceff861b7052c636000804ee00fef76700
+icon	3	6	e13852ffcae300006f9ef5ffbc74b27401f770d268ee7261dc65e63b1f1fd500da7525ff717adc0088823d000421ccff2c4e3308b6c66000137802ffd7e8ceffdab683d753f0adff	e13852ffcae300006f9ef5ffffffff7401ff88d2ffffff61ffffff3b1f1fd500da7525ff717adc0088823d000421ccffffffff08b6c66000137802ffd7e8ceffffd79bd753f0adff
+icon	6	5	2f3937cd4a634fdd303749f34e686ae84d5655ed35363df83b404bef303a45e4415355ef3e4c4fea3c4d59f92b3b40d74e5958d1435c5deb3c4f3cf83f4f4ee2485558e1323949c84a5b58e239494dd2495354f63c3c59dd2c3a2edb2e3338fb2a4344df4b5552e7475458f42f4c3aff2b2f46df2c4049d1	3a4644cd55725bdd32394cf3557274e8525c5bed36373ef83e4450ef35404de445585aef435256ea3d4e5bf933454bd75f6c6bd1486364eb3d513df8475958e2516063e13f485dc8536663e245585dd24b5657f6454566dd334335db2e3338fb304c4ddf525d5ae74a575bf42f4c3aff313550df354e59d1
+icon	2	4	111111ff171717ff2b2b2bff00000000303030ff0404044a232323ff2b2b2bff	eeeeeeffe8e8e8ffd4d4d4ffffffff00cfcfcffff2f2f24adcdcdcffd4d4d4ff
+icon	1	6	00000000a97d27ff0a0c010f285b1e8a1c010420509c2eff	00000000a97d27ffaacc110f49a8378adf071f20509c2eff
+icon	1	6	c297551969efc6ffde65cc7539f7c8ff137fc5ff41371ec0	ffffff1969efc6ffffdcff7539f7c8ff137fc5ff564927c0
+icon	1	6	08080824000000540000000000000004000000000d0d0d40	383838240000005400000000000000040000000033333340
+icon	4	1	465258f6323642cc2b3c32f12e3132ca	48555bf63e4352cc2d3f34f13a3d3fca
+icon	3	3	3d4945c949624ada363c43eb4a6151d446514ada466051ea355249c9405a5df429452ed1	4d5c57c9557256da3a4148eb597461d4515e56da4c6858ea43685cc9425e61f4325438d1
+icon	6	3	c3c36b00925b5a008b982e00322f0a0012524100aa962500d2add500ca38760091c9e800a49f44004d4f720088ed2c005aac1600060015009e4cbc00781fcc00c432a100f66acc00	c3c36bff925b5aff8b982eff322f0aff125241ffaa9625ffd2add5ffca3876ff91c9e8ffa49f44ff4d4f72ff88ed2cff5aac16ff060015ff9e4cbcff781fccffc432a1fff66accff
+icon	3	5	1816b8563192e1ff4332047f7dd2cb4cd8e7f1ff869ca09633817200b392100008051e004e8119785c0ff71fb4ce6e134f93e65c910a46fe5d1a7000	4741ff563192e1ff8664087fffffff4cd8e7f1ffe3ffff9633817200b392100008051e00a5ff3578ff7bff1fffffff13daffff5c910a46fe5d1a7000
+icon	3	3	0a6ccfff9ad87cffac6025ff3a6ff145d93cbb00f2b28fff783483ff67ea2b9f593de02d	0a6ccfff9ad87cffac6025ffd6ffff45d93cbb00f2b28fff783483ffa5ff449fffffff2d
+icon	1	3	db4c57479170a257a36aa945	ffffff47ffffff57ffffff45
+icon	5	3	0c2b394600000000000000002c1c2d360000000018000d196b25799320070c25a81ad8ff2e4560e100000000000000009ffacbff000000009228dce3	2b9ccf460000000000000000cf84d43600000000f4008419b940d193dc305225a81ad8ff344e6ce100000000000000009ffacbff00000000a42cf7e3
+icon	6	2	77425aa817214bff230e122e000000006694f3ff4a61aeb1115f7391469769ff0b0a050d000000000d0a030e9185ebff	b46488a817214bffc24d632e000000006694f3ff6a8bfab11da7ca91469769ffd7c4620d00000000ecb6360e9185ebff
+icon	4	2	00000015151515b30000000000000000131313ff060606ff101010a0080808ff	ffffff15e2e2e2b3ffffff00ffffff00ecececfff9f9f9ffe6e6e6a0f7f7f7ff
+icon	3	6	090d021111e463f30941eaff24042cec0181b6e00000000057615493000000000301060bb3a184cd298812d30b5835ddf6fc3eff3e99bdd0f87237ff0600061c000000005b5d5174	87c31e1111ef67f30941eaff26042fec0192cfe00000000096a891930000000045178b0bdec8a4cd31a415d30c653dddf6fc3eff4cbbe7d0f87237ff3600361c00000000c8ccb274
+icon	1	6	1c18185b7c84c4ff2b3b3a650000000074cf68ef00000000	4e43435b7c84c4ff6c949265000000007bdc6eef00000000
+icon	1	2	0708012d0c770cc4	272d052d0f9a0fc4
+icon	3	2	d9e8b3a7f0b2aa005d90835e4b558c5d42956dfd5f84a5ff	ffffffa7f0b2aa00fcffff5ecde9ff5d42966dfd5f84a5ff
+icon	5	6	020202100000000000000000080808ff00000000090909ff000000000c0c0c3c000000001f1f1fde070707201e1e1ebb00000000141414891212127f0000000000000017111111cc000000000000000002020214000000000101010f0a0a0aff0000000e0b0b0b5f000000000b0b0b4a0000000003030338	e0e0e010ffffff00ffffff00f7f7f7ffffffff00f6f6f6ffffffff00cccccc3cffffff00dcdcdcdec8c8c820d7d7d7bbffffff00dadada89dbdbdb7fffffff00ffffff17eaeaeaccffffff00ffffff00e6e6e614ffffff00eeeeee0ff5f5f5ffffffff0ee2e2e25fffffff00dadada4affffff00f2f2f238
+icon	4	2	395047d63e5148f5394a3bc82e403ee52e413cd24f636cd2334234f1294146e6	435f54d640544af5485e4bc8334745e5374e48d25f7883d2354537f12d484de6
+icon	5	3	2d4546e8384641e44c635fe44b6159d6424d5ddf495861fb334545f93e4b57e1444f47ef2a4436d4313c47e931484dec475063f334384ff8455749e3	314b4ce83e4e48e4556e6ae459736ad64b586adf4a5962fb344646f9465562e148544bef325140d435414de9344d53ec4a5367f3353951f84d6152e3
+icon	2	3	2e3344eb3d5740cf313c43fa4c5b69e73f594ad8445861e3	313749eb4b6b4ecf313d44fa536473e74a6957d84c626ce3
+icon	1	4	7cfdca006c26770074fd7e006646d100	7cfdcaff6c2677ff74fd7eff6646d1ff
+icon	6	5	0202020d000000000f0f0fc900000000232323ff080808ff0000000009090961161616fe161616981c1c1cff0202022c00000000161616f91f1f1fff000000000404042d0e0e0e78070707232e2e2ed500000000131313ff0202020f111111ff1b1b1bc900000000383838ff0404041e171717ff0b0b0bff	d8d8d80dffffff00ecececc9ffffff00dcdcdcfff7f7f7ffffffff00e8e8e861e9e9e9fedbdbdb98e3e3e3fff4f4f42cffffff00e9e9e9f9e0e0e0ffffffff00e9e9e92de2e2e278cccccc23c8c8c8d5ffffff00ecececffdddddd0feeeeeeffddddddc9ffffff00c7c7c7ffdddddd1ee8e8e8fff4f4f4ff
+icon	1	4	00000000151515e00d0d0dff17171773	ffffff00e8e8e8e0f2f2f2ffcccccc73
+icon	3	3	d143c300014653001490920076326d0039dded007239d200e00d6d00cd8763001e746500	d143c3ff014653ff149092ff76326dff39ddedff7239d2ffe00d6dffcd8763ff1e7465ff
+icon	6	3	e73f58009836300092b8c3000f72a400353698001aa24e0006fac000486fef002da23a00c6469e004ff5e100f26dd000a1117e0092863f00aea7fb00af8b8200ecfece005425b600	e73f58ff983630ff92b8c3ff0f72a4ff353698ff1aa24eff06fac0ff486fefff2da23affc6469eff4ff5e1fff26dd0ffa1117eff92863fffaea7fbffaf8b82ffecfeceff5425b6ff
+icon	3	4	3a42dcb5b1d02700f8c7addd707fdc3eaf997617d9af6cde96430e316696b5ef2e4a490bc611e9bbfedcca0005ad7cff	515cffb5b1d02700ffe5c7ddffffff3effffff17f9c97cdeffff48316ca0c1efffffff0bff17ffbbfedcca0005ad7cff
+icon	3	6	010201081c212e7d3e409aff000000003b5a7074cc6340ff00000000ca2ec0ff00000000500e006c16959bff06000207000000004ccb85ff1823344a000000000000000000000000	1f3f1f0839435d7d3e409aff0000000081c5f674cc6340ff00000000ca2ec0ff00000000bc21006c16959bffda004807000000004ccb85ff5278b34a000000000000000000000000
+icon	4	1	0deb33ff000000001d1b162800000000	0deb33ff00000000b8ac8c2800000000
+icon	6	1	4c6366d44e6b69ee435251d4354f49e13e5b49d428413fd6	5b777ad4537270ee506261d43c5952e14a6d57d42f4d4bd6
+icon	3	4	283745cb3f524ecd4c5a4cfe2f4348ff343e36d1454b4dca4f6c53d02f2f39ed40414ecd384d49e6464e4de6313a47f1	324556cb4e6661cd4c5a4cfe2f4348ff3f4b41d1575e61ca608465d032323ded4f5061cd3e5550e64d5655e6333d4bf1
+icon	1	6	7cdeccff40a9d0f500b6ef00bf46380063ee2fff0f809800	7cdeccff42afd8f500b6ef00bf46380063ee2fff0f809800
+icon	4	6	00000000842fd6db051f11a1701700a200000000caa8f7ff4e473655132323250a8bcdff05060511000000001f7f06c2f599efff45770da31a0c112a000000005c6f02914ca605e99d31a5b300000000000000007e43a0ffd7768aff00000000	000000009936f9db07311aa1b02400a200000000caa8f7ffead5a25582f1f1250a8bcdff4b5a4b110000000028a607c2f599efff6bba14a39d48672a00000000a1c3039153b505e9df45ebb300000000000000007e43a0ffd7768aff00000000
+icon	3	6	2b27affffc5c1bff0000000026b985ed2360ceff1e1c2775c1f239ff3a7022ff3f012554ecd64bff1c3e1b5000000000102068983f451b790000000000000000d75b42ff00000000	2b27affffc5c1bff0000000028c78fed2360ceff413d5575c1f239ff3a7022ffbf037054ecd64bff59c55650000000001a35ae98849138790000000000000000d75b42ff00000000
+icon	6	4	303335ca495849f1445d44f0454d45e736434dd4444c4cd3344934d9486259ce293434d0283d45d63b5752e8292b3bff454b51eb3d5540d33e5655f7444744f543584dd7323d3efa3a3c4efb2e323cea4d5759f22f3833f046604ce42e3d33e0	3c4042ca4d5d4df1486248f04c554ce740505cd4525b5bd33d553dd959796ece323f3fd02f4852d6405f5ae8292b3bff4a5157eb49664dd3405857f7464946f54f685bd7333e3ffa3a3c4ffb323641ea515b5df2313b36f04e6b55e434453ae0
+icon	2	4	201ad40048c9f700cf7c24005a46ba001f781a0010765a00e4cd2e00a7079d00	201ad4ff48c9f7ffcf7c24ff5a46baff1f781aff10765affe4cd2effa7079dff
+icon	6	1	3c4b44f4283c39d9294530f84e6766de414e4fca374b4fda	3e4e47f42f4642d92a4631f8597675de526263ca40575cda
+icon	4	5	1b18b50d97e229deb8dd1390b14dfd9af8e119ff53fe324768a12d002235e9ffc72e48ffdb41700060c49520c1e94600c19e86d7723d3472b9a22dd515bfd84038e1bd41487bd6ff64d3e6ffc649ff00	ffffff0dadff2fdeffff2190ff7fff9af8e119ffffffb34768a12d002235e9ffc72e48ffdb417000ffffff20c1e94600e4bb9ed7ff887472ddc135d553ffff40dbffff41487bd6ff64d3e6ffc649ff00
+icon	5	2	385350c93a453be0323748ea41574bfa415d5ce62c4647ed343842f3363b44d34a6566f7334742d7	476965c9424e43e0363b4eea42584cfa486766e62f4b4ced363a45f3414752d34c6869f73c544ed7
+icon	2	6	3d4658fb4b4d58e73c4843e93b3e50cd2b413bd9466048cd4b5b5ef64b635fe54d6664e7313247f5374f50ca485254ca	3d4759fb525561e7414e49e9494d63cd324c45d9577759cd4d5e61f6536e69e555706ee7333449f5456364ca5a676aca
+icon	6	3	363636ff0606061d0b0b0bff040404460000002d151515ff070707700303034706060628141414a6333333ff1111118c080808dc000000000808086c00000000010101083a3a3aff	c9c9c9ffcbcbcb1df4f4f4fff1f1f146ffffff2deaeaeafff0f0f070f5f5f547d9d9d928e1e1e1a6ccccccffe1e1e18cf6f6f6dcffffff00ededed6cffffff00e0e0e008c5c5c5ff
+icon	5	2	181818860404042512121284000000000505053d1616167e0202025a12121250313131ff00000000	d2d2d286e4e4e425dddddd84ffffff00ebebeb3dd3d3d37efafafa5ac6c6c650cececeffffffff00
+icon	6	1	55f25500f35b0c005f5cb300093072008e084900156f8600	55f255fff35b0cff5f5cb3ff093072ff8e0849ff156f86ff
+icon	2	5	384942fb343d3bdb3b4d52d32a2d2ecd3e5758ff3b4f4de1424e4fe2455461ea46575fe94e5b62e7	384a43fb3c4744db475d63d3343739cd3e5758ff425957e14a5859e24b5b69ea4c5f67e956646ce7
+icon	3	1	3d702d7a0000000009040b3c	7fea5e7a0000000026112e3c
+icon	1	3	2485200058ec3ab4959ef2ff	248520007cff52b4959ef2ff
+icon	3	5	650c738a00000000bf27cbff9c7ac0cc41285f733efeceff000000007a34fbff94714198100e09274f4764ff161b1c3f8f628b966c5f226e69846bae	ba16d48a00000000bf27cbffc398f0cc9058d2733efeceff000000007a34fbfff8bd6d98685b3a274f4764ff596d713ff3a6ec96fadc4e6e99c19cae
+icon	5	5	521457d5620084fff408adff6277590d81c4a3001abaf7ff20bc6bff6f5273c7410508b50a3a4b00147fabc3182a92d9cb7211ffe64f0e8aa024412b3861f4980fde0100eceff5aba15288fffb0f453a02eda0ff6550a2befb09440074c044ffa843fad3	621768d5620084fff408adffffffff0d81c4a3001abaf7ff20bc6bff8e6993c75b070bb50a3a4b001aa6dfc31c31abd9cb7211ffff91198affd5ff2b5da2ff980fde0100ffffffaba15288ffff41ff3a02eda0ff876bd9befb09440074c044ffcb50ffd3
+icon	1	2	0b0b0b931c1c1cb4	ececec93d8d8d8b4
+icon	4	6	343935f6374343cd3b5341d24f6968f4496553e332414ae33f524ee541545ac9304149f14e615bd14d5862ef374839ce404446ef43564ddb3a4b56f647605cf14e5f59e441485bef415657ee344b3ed841545efb484a5bf03b4448ea313633ea	353b36f6445353cd47644ed2526d6cf452715de3384953e3465b56e5526a72c932444df15f766fd1525d68ef445946ce44484aef4e6459db3c4d59f64b6561f1576a63e4454c61ef455c5dee3d5849d842555ffb4c4e60f0404a4eea353a37ea
+icon	6	6	4d5063f52e343adf466160d53a4345fc3d594bdc2f3135fe455a58eb384845ec344e47d338433cf33c4f46ec4d4d65cd2e3b3df0343843f0344043d93b4141f24e5356eb334441d62a2d43dd4d615aed3f594ce42d2f3bd341594bef29312acf3a3e47eb30454cc92f3c41f346515ed63e544ee74a5856ee415d5dfe434c49dc4a665ac84a615bf449524ffe2e433cd5	505367f5343b42df537472d53a4345fc466756dc2f3135fe4a615feb3c4d4aec3e5e55d33a463ef340554bec5f5f7dcd303e40f0373b47f03d4b4ed93e4444f2545a5deb3c514dd630334ddd526860ed466355e4363847d3455e50ef323c33cf3e434deb3c5760c9313e44f3536070d6445c56e74f5e5cee415d5dfe4d5854dc5e8272c84d655ff449524ffe375047d5
+icon	2	3	d8e02e002d337cae64bace4d688152f76bfb0100e61111ff	d8e02e00414ab5aeffffff4d6b8554f76bfb0100e61111ff
+icon	1	4	e0149e002550fd004314c800c4127200	e0149eff2550fdff4314c8ffc41272ff
+icon	5	4	2e4749ec43494fef475d60d346594ddc414e4de6395044e43d5048ef2c3a43e146554df1343a51cd3b4d3be828393de2354d41e3496562c92e3d3bdc2b433be52d3e40db373d4cd03c4643d3465c5acc	314c4eec474d54ef557074d3516759dc485655e63f594ce441554cef31414be14a5951f1404864cd405440e82d4044e23b5649e35c807cc9354644dc2f4a41e534484adb434a5dd0485450d3577370cc
+icon	2	5	4e5565f42e2f3efe353535e63d4952d238463fe1485e64f732394aff3e4158fb3f4548db4b685ac8	515869f42e2f3efe3a3a3ae64a5863d23f4f47e14a6167f732394aff3e4259fb495053db5f8472c8
+icon	6	2	c01f9a005bdd50007d45eb00f5b19900b75c8800501ac60057ed1700d5f20c000861c500a3fbeb00fddb7600cbab7b00	c01f9aff5bdd50ff7d45ebfff5b199ffb75c88ff501ac6ff57ed17ffd5f20cff0861c5ffa3fbebfffddb76ffcbab7bff
+every	19742591a6a78aa7
+session	apps
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+line	{"cmd":"apps"}
+say	{"type":"apps","apps":[{"id":"Maker.Notes_x!App","name":"Notes","target":""},{"id":"Player","name":"Müsik 日本","target":"C:\\Apps\\Player\\player.exe"},{"id":"{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","name":"A \"B\" \u003ctool\u003e \u0026 more","target":"C:\\Program Files\\A B\\tool.exe"},{"id":"https://example.com/help","name":"Help","target":"https://example.com/help"},{"id":"Microsoft.AutoGenerated.{0A1B}","name":"Odd","target":""},{"id":"Chat","name":"Chat","target":"C:\\Users\\me\\AppData\\Local\\Chat\\Update.exe"}]}
+tick
+apps
+app	Only	Only one	
+line	{"cmd":"apps"}
+say	{"type":"apps","apps":[{"id":"Only","name":"Only one","target":""}]}
+apps
+line	{"cmd":"apps"}
+say	{"type":"apps","apps":[]}
+session	running
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+line	{"ids":["player","MAKER.NOTES_X!APP","Chat","gone","https://example.com/help","{6D809377-6AF0-444B-8957-A3773F02200E}\\a b\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+window	1	1	0	0	5	0	0	10	
+tick
+say	{"ids":["player"],"type":"running"}
+tick
+window	2	1	0	0	5	0	0	11	
+window	3	1	0	0	5	0	0	12	
+window	4	1	0	0	5	0	0	13	
+tick
+say	{"ids":["player","MAKER.NOTES_X!APP","Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\a b\\tool.exe"],"type":"running"}
+tick
+line	{"ids":["player","MAKER.NOTES_X!APP","Chat","gone","https://example.com/help","{6D809377-6AF0-444B-8957-A3773F02200E}\\a b\\tool.exe"],"cmd":"watch"}
+say	{"ids":["player","MAKER.NOTES_X!APP","Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\a b\\tool.exe"],"type":"running"}
+line	{"cmd":"nope"}
+windows
+window	4	1	0	0	5	0	0	13	
+window	3	1	0	0	5	0	0	12	
+window	2	1	0	0	5	0	0	11	
+window	1	1	0	0	5	0	0	10	
+tick
+windows
+tick
+say	{"ids":[],"type":"running"}
+tick
+line	{"ids":[],"cmd":"watch"}
+window	1	1	0	0	5	0	0	10	
+tick
+line	{"ids":["Player"],"cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+line	{"ids":["Player","player","Player"],"cmd":"watch"}
+say	{"ids":["Player","player","Player"],"type":"running"}
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"ids":"Player","cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+line	{"cmd":"watch","ids":[""]}
+say	{"ids":[],"type":"running"}
+session	menu-changes
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+window	1	1	0	0	5	0	0	10	
+line	{"ids":["Player","New"],"cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+apps
+app	New	New	C:\Apps\Player\new.exe
+tick
+line	{"cmd":"apps"}
+say	{"type":"apps","apps":[{"id":"New","name":"New","target":"C:\\Apps\\Player\\new.exe"}]}
+say	{"ids":["New"],"type":"running"}
+tick
+apps
+line	{"cmd":"apps"}
+say	{"type":"apps","apps":[]}
+say	{"ids":[],"type":"running"}
+tick
+apps
+app	Player	First	C:\none\x.exe
+app	PLAYER	Second	C:\Apps\Player\player.exe
+tick
+say	{"ids":["Player"],"type":"running"}
+line	{"id":"player","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Second"}
+say	{"ids":["Player"],"type":"running"}
+session	which-windows-count
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"ids":["Player","Maker.Notes_x!App","Chat"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+window	1	0	0	0	5	0	0	10	
+tick
+windows
+window	1	1	9	0	5	0	0	10	
+tick
+windows
+window	1	1	0	80	5	0	0	10	
+tick
+windows
+window	1	1	0	40188	5	0	0	10	
+tick
+windows
+window	1	1	0	0	0	0	0	10	
+tick
+windows
+window	1	1	0	0	5	2	0	10	
+tick
+windows
+window	1	1	0	0	5	-	0	10	
+tick
+say	{"ids":["Player"],"type":"running"}
+windows
+window	1	1	0	40100	5	0	0	10	
+tick
+windows
+window	1	1	0	0	5	0	1	10	
+tick
+windows
+window	1	1	0	0	5	0	0	99	
+tick
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	99	player
+tick
+say	{"ids":["Player"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	14	-
+tick
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	11	-
+tick
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	11	Chat
+tick
+say	{"ids":["Chat"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	10	
+tick
+say	{"ids":["Player","Maker.Notes_x!App"],"type":"running"}
+session	launch
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"id":"PLAYER","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+window	1	1	0	0	5	0	0	10	
+line	{"id":"Player","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Müsik 日本"}
+window	7	1	0	0	5	0	1	10	
+windows
+window	7	1	0	0	5	0	1	10	
+window	1	1	0	0	5	0	0	10	
+line	{"id":"Player","cmd":"launch"}
+did	restore	7
+did	alt	down
+did	alt	up
+did	front	7
+say	{"type":"log","msg":"focused Müsik 日本"}
+line	{"id":"Player","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	7
+say	{"type":"log","msg":"focused Müsik 日本"}
+line	{"id":"{6d809377-6af0-444b-8957-a3773f02200e}\\A B\\tool.exe","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe
+say	{"type":"log","msg":"launched A \"B\" \u003ctool\u003e \u0026 more"}
+line	{"id":"https://example.com/help","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\https://example.com/help
+say	{"type":"log","msg":"launched Help"}
+line	{"id":"C:\\Windows\\System32\\cmd.exe","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: C:\\Windows\\System32\\cmd.exe"}
+line	{"id":"","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: "}
+line	{"id":"Microsoft.AutoGenerated.{0A1B}","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Microsoft.AutoGenerated.{0A1B}
+say	{"type":"log","msg":"launched Odd"}
+session	launch-while-watching
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"ids":["player","MAKER.NOTES_X!APP","Chat","gone","https://example.com/help","{6D809377-6AF0-444B-8957-A3773F02200E}\\a b\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"id":"Chat","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+say	{"ids":[],"type":"running"}
+tick
+window	3	1	0	0	5	0	0	12	
+tick
+say	{"ids":["Chat"],"type":"running"}
+line	{"id":"Chat","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	3
+say	{"type":"log","msg":"focused Chat"}
+say	{"ids":["Chat"],"type":"running"}
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+tick
+line	{"cmd":"launch"}
+say	{"type":"log","msg":"error: You cannot call a method on a null-valued expression."}
+tick
+session	icon
+say	{"type":"log","msg":"App launcher bridge started"}
+image	Player	0	2	1	0a0a0a80ffffffff
+image	dark one	0	1	2	0000000014141480
+image	none	80004005	1	1	00000000
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+line	{"out":"C:\\icons\\a.png","cmd":"icon","id":"Player"}
+did	folder	C:\icons
+did	save	C:\icons\a.png	2	1	13131380ffffffff
+say	{"ok":true,"id":"Player","type":"icon"}
+line	{"out":"C:\\Ü\\日本\\b.png","cmd":"icon","id":"dark one"}
+did	folder	C:\Ü\日本
+did	save	C:\Ü\日本\b.png	1	2	ffffff00d8d8d880
+say	{"ok":true,"id":"dark one","type":"icon"}
+line	{"out":"C:\\icons\\c.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"out":"C:\\icons\\d.png","cmd":"icon","id":"none"}
+say	{"ok":false,"id":"none","type":"icon"}
+line	{"ids":["Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"out":"C:\\icons\\a.png","cmd":"icon","id":"Player"}
+did	folder	C:\icons
+did	save	C:\icons\a.png	2	1	13131380ffffffff
+say	{"ok":true,"id":"Player","type":"icon"}
+session	odd-lines
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+line	
+line	   
+line	hello
+say	{"type":"log","msg":"error: Invalid JSON primitive: hello."}
+line	{"cmd":"apps"
+say	{"type":"log","msg":"error: Invalid object passed in, \u0027:\u0027 or \u0027}\u0027 expected. (13): {\"cmd\":\"apps\""}
+line	{}
+line	5
+line	null
+line	"apps"
+line	[]
+line	{"cmd":null}
+line	{"cmd":5}
+line	{"cmd":"APPS"}
+say	{"type":"apps","apps":[{"id":"Maker.Notes_x!App","name":"Notes","target":""},{"id":"Player","name":"Müsik 日本","target":"C:\\Apps\\Player\\player.exe"},{"id":"{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","name":"A \"B\" \u003ctool\u003e \u0026 more","target":"C:\\Program Files\\A B\\tool.exe"},{"id":"https://example.com/help","name":"Help","target":"https://example.com/help"},{"id":"Microsoft.AutoGenerated.{0A1B}","name":"Odd","target":""},{"id":"Chat","name":"Chat","target":"C:\\Users\\me\\AppData\\Local\\Chat\\Update.exe"}]}
+line	{"CMD":"Launch","Id":"GONE"}
+say	{"type":"log","msg":"not a Start menu app: GONE"}
+line	{"cmd":"apps","cmd":"nope"}
+line	{"cmd":"launch","id":7}
+say	{"type":"log","msg":"error: Method invocation failed because [System.Int32] does not contain a method named \u0027ToLower\u0027."}
+line	 { "x" : [ { "y" : 1.5e3 } , true ] , "cmd" : "launch" , "id" : "\u0050layer" } 
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+line	{"cmd":"app"}
+line	{"cmd":"apps "}
+session	any-1
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+windows
+window	1	0	0	0	5	0	1	11	Maker.Notes_x!App
+window	3	0	0	0	5	0	0	15	chat
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+windows
+window	1	1	0	0	5	0	0	14	chat
+window	2	1	0	0	5	0	1	10	chat
+window	3	1	0	0	5	0	0	12	
+window	4	1	0	0	5	0	0	15	
+tick
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	1	0	11	Maker.Notes_x!App
+window	3	1	0	0	5	0	1	13	chat
+windows
+window	1	0	0	0	5	0	0	11	
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	0	13	chat
+window	3	1	0	0	5	0	1	10	
+window	4	1	0	0	5	0	1	12	Maker.Notes_x!App
+windows
+window	1	1	0	0	5	1	0	14	chat
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	0	0	0	5	0	0	10	chat
+windows
+window	1	0	0	0	5	0	0	12	
+window	3	0	0	0	5	0	0	15	
+line	{"ids":["gone","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+line	{"ids":[],"cmd":"watch"}
+line	{"ids":["Player","Maker.Notes_x!App","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Chat"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	1	0	0	5	0	1	11	
+window	2	1	0	0	5	0	0	14	
+window	3	1	0	0	5	0	0	12	
+windows
+window	1	1	0	0	5	0	1	12	-
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+session	any-2
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"ids":["player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+tick
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+line	{"ids":["Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["gone","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	1	15	-
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["Player","Player","Player"],"cmd":"watch"}
+say	{"ids":["Player","Player","Player"],"type":"running"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Player"],"cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+line	{"id":"Player","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Müsik 日本"}
+say	{"ids":["Player"],"type":"running"}
+tick
+windows
+window	1	1	0	0	5	0	1	10	
+tick
+tick
+session	any-3
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	1	0	0	5	0	0	15	-
+window	2	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	1	0	10	
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Notes"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	2	1	0	0	5	0	0	12	
+windows
+window	1	0	0	0	5	0	0	14	
+window	2	1	0	0	5	0	1	12	chat
+window	3	1	0	0	5	0	0	10	-
+window	4	1	0	0	5	0	0	14	
+windows
+window	1	0	0	0	5	0	0	11	chat
+window	2	1	0	0	5	1	0	11	
+windows
+window	1	1	0	0	5	0	0	12	Maker.Notes_x!App
+window	2	0	0	0	5	0	1	10	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	11	-
+windows
+window	1	1	0	0	5	0	0	11	-
+window	2	1	0	0	5	0	1	11	
+tick
+line	{"ids":[],"cmd":"watch"}
+windows
+window	1	1	0	0	5	0	0	15	-
+window	2	1	0	0	5	0	0	14	chat
+window	3	1	0	0	5	0	0	14	Maker.Notes_x!App
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+tick
+windows
+window	1	1	0	0	5	0	0	11	
+window	2	1	0	0	5	0	0	10	Maker.Notes_x!App
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	0	11	
+window	3	1	0	0	5	0	1	10	Maker.Notes_x!App
+windows
+window	1	0	0	0	5	0	0	15	
+window	2	1	0	0	5	0	1	10	-
+window	3	1	0	0	5	0	0	11	chat
+window	4	1	0	0	5	0	0	10	
+tick
+session	any-4
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	12	chat
+windows
+window	1	1	0	0	5	0	0	11	-
+window	2	1	0	0	5	1	0	10	
+window	3	1	0	0	5	0	1	15	chat
+window	4	1	0	0	5	0	0	15	
+windows
+window	1	1	0	0	5	0	1	12	
+window	2	1	0	0	5	1	0	13	
+window	3	0	0	0	5	0	0	15	chat
+windows
+window	1	1	0	0	5	1	1	15	
+window	2	1	0	0	5	0	1	12	
+window	3	1	0	0	5	0	0	15	-
+tick
+windows
+window	1	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	11	
+window	4	1	0	0	5	0	0	14	
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+windows
+window	1	1	0	0	5	0	0	10	chat
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"ids":[],"cmd":"watch"}
+windows
+window	1	1	0	0	5	0	0	14	-
+tick
+tick
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+windows
+window	1	1	0	0	5	1	0	14	
+tick
+tick
+windows
+window	1	1	0	0	5	0	1	13	
+window	3	0	0	0	5	0	1	14	
+tick
+tick
+session	any-5
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+windows
+window	1	1	0	0	5	0	0	14	
+window	2	1	0	0	5	0	0	11	
+window	3	0	0	0	5	0	0	10	chat
+window	4	1	0	0	5	0	1	10	chat
+tick
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	0	13	
+windows
+window	1	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	2	1	0	0	5	1	0	13	
+window	3	1	0	0	5	0	0	10	chat
+line	{"id":"Player","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	3
+say	{"type":"log","msg":"focused Müsik 日本"}
+line	{"ids":["Player","Player"],"cmd":"watch"}
+say	{"ids":["Player","Player"],"type":"running"}
+tick
+tick
+line	{"ids":[],"cmd":"watch"}
+tick
+tick
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	12	
+window	2	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	10	
+window	4	1	0	0	5	0	0	13	
+tick
+line	{"id":"CHAT","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Chat"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	1	13	
+window	3	0	0	0	5	0	1	13	chat
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	1	14	-
+window	3	1	0	0	5	0	0	14	
+window	4	1	0	0	5	0	0	13	
+windows
+window	2	1	0	0	5	0	1	13	
+tick
+session	any-6
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	12	
+window	3	1	0	0	5	0	0	10	
+tick
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	0	13	-
+window	3	0	0	0	5	0	1	13	
+window	4	1	0	0	5	0	0	15	chat
+line	{"ids":["Maker.Notes_x!App","gone","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+tick
+line	{"ids":["Player","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+tick
+line	{"id":"CHAT","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	4
+say	{"type":"log","msg":"focused Chat"}
+say	{"ids":[],"type":"running"}
+line	{"id":"CHAT","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	4
+say	{"type":"log","msg":"focused Chat"}
+say	{"ids":[],"type":"running"}
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	0	11	-
+window	3	1	0	0	5	0	0	14	
+window	4	1	0	0	5	0	1	13	
+tick
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+line	{"ids":["player","Maker.Notes_x!App","player","player"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	1	10	chat
+tick
+say	{"ids":["player","Maker.Notes_x!App","player","player"],"type":"running"}
+line	{"ids":["player"],"cmd":"watch"}
+say	{"ids":["player"],"type":"running"}
+tick
+tick
+windows
+windows
+window	1	1	0	0	5	0	0	15	-
+window	2	1	0	0	5	0	0	11	
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+say	{"ids":[],"type":"running"}
+tick
+session	any-7
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"ids":["Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	2	1	0	0	5	0	0	13	
+window	3	1	0	0	5	0	1	12	chat
+tick
+say	{"ids":["Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+tick
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":["Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+tick
+windows
+window	3	1	0	0	5	0	0	10	
+window	4	0	0	0	5	0	1	12	
+windows
+window	1	1	0	0	5	0	1	11	Maker.Notes_x!App
+tick
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	1	1	13	
+window	2	1	0	0	5	0	0	11	chat
+window	3	0	0	0	5	0	0	11	Maker.Notes_x!App
+tick
+say	{"ids":["Chat"],"type":"running"}
+line	{"ids":["Chat"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+windows
+window	1	1	0	0	5	1	1	13	chat
+window	2	1	0	0	5	0	1	14	-
+window	3	1	0	0	5	0	1	10	Maker.Notes_x!App
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	1	13	Maker.Notes_x!App
+window	2	0	0	0	5	0	1	11	
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["Maker.Notes_x!App","Chat"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	2	1	0	0	5	0	1	15	
+line	{"ids":["player","Player","gone","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	1	10	-
+windows
+window	1	1	0	0	5	0	0	14	
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+tick
+session	any-8
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	1	0	0	5	0	1	13	chat
+window	2	1	0	0	5	0	0	13	
+window	3	0	0	0	5	0	1	12	
+window	4	1	0	0	5	0	0	11	
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+windows
+window	2	1	0	0	5	0	1	13	chat
+windows
+window	1	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	3	1	0	0	5	1	0	14	chat
+tick
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+windows
+window	1	1	0	0	5	1	0	10	
+window	2	1	0	0	5	0	0	14	
+windows
+window	1	1	0	0	5	1	0	12	Maker.Notes_x!App
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+windows
+window	1	1	0	0	5	0	0	15	
+window	2	1	0	0	5	0	1	10	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	11	chat
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	15	
+tick
+windows
+window	1	1	0	0	5	0	0	14	
+window	2	1	0	0	5	0	1	12	
+line	{"ids":["Chat"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+windows
+window	2	1	0	0	5	0	0	15	
+windows
+window	1	1	0	0	5	1	0	10	
+window	2	1	0	0	5	0	1	15	
+window	3	1	0	0	5	0	1	11	chat
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+line	{"id":"CHAT","cmd":"launch"}
+did	restore	3
+did	alt	down
+did	alt	up
+did	front	3
+say	{"type":"log","msg":"focused Chat"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+session	any-9
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	1	0	0	5	0	0	12	
+window	2	1	0	0	5	0	0	12	
+window	3	1	0	0	5	0	0	15	chat
+tick
+windows
+window	1	1	0	0	5	1	0	12	-
+window	2	0	0	0	5	0	0	13	
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+tick
+line	{"ids":["gone","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	12	
+window	3	1	0	0	5	0	0	15	
+tick
+tick
+tick
+line	{"ids":[],"cmd":"watch"}
+windows
+window	1	0	0	0	5	0	0	15	-
+window	2	1	0	0	5	1	1	13	
+window	3	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	4	1	0	0	5	0	1	11	-
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	10	
+window	3	1	0	0	5	0	1	10	
+tick
+windows
+window	1	1	0	0	5	1	0	11	-
+window	2	1	0	0	5	0	0	12	
+line	{"id":"CHAT","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Chat"}
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	0	12	-
+window	3	1	0	0	5	0	0	11	
+window	4	1	0	0	5	0	0	15	chat
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	14	
+window	3	0	0	0	5	0	0	15	
+windows
+window	1	1	0	0	5	1	0	12	
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	2	1	0	0	5	0	0	13	
+window	3	0	0	0	5	1	1	12	
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	14	
+window	2	1	0	0	5	0	1	10	Maker.Notes_x!App
+tick
+session	any-10
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+windows
+window	1	1	0	0	5	0	0	11	
+windows
+window	1	1	0	0	5	0	1	12	
+window	2	1	0	0	5	0	0	11	
+window	3	1	0	0	5	0	0	11	chat
+windows
+window	1	1	0	0	5	0	1	13	
+window	2	1	0	0	5	0	1	12	Maker.Notes_x!App
+window	3	1	0	0	5	1	0	15	Maker.Notes_x!App
+line	{"ids":["Maker.Notes_x!App","player","Chat","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App","Chat","Maker.Notes_x!App"],"type":"running"}
+line	{"id":"CHAT","cmd":"launch"}
+did	restore	2
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Chat"}
+say	{"ids":["Maker.Notes_x!App","Chat","Maker.Notes_x!App"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	15	
+windows
+window	1	1	0	0	5	0	0	15	
+window	2	1	0	0	5	0	0	10	Maker.Notes_x!App
+tick
+say	{"ids":["Maker.Notes_x!App","player","Maker.Notes_x!App"],"type":"running"}
+tick
+tick
+line	{"ids":["Player"],"cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	12	chat
+tick
+say	{"ids":[],"type":"running"}
+windows
+window	2	1	0	0	5	1	0	12	chat
+windows
+window	1	0	0	0	5	1	0	10	chat
+windows
+windows
+window	1	1	0	0	5	1	1	13	
+window	3	1	0	0	5	0	1	14	chat
+tick
+windows
+window	1	1	0	0	5	0	1	11	
+window	2	1	0	0	5	0	0	12	
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	restore	1
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":[],"type":"running"}
+windows
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+line	{"ids":["Player","Player","gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["Maker.Notes_x!App","Player","gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+session	any-11
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	1	0	0	5	0	0	15	
+window	2	1	0	0	5	0	1	10	
+line	{"ids":[],"cmd":"watch"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+windows
+window	1	1	0	0	5	0	0	10	
+tick
+windows
+window	1	1	0	0	5	1	0	11	chat
+windows
+window	1	1	0	0	5	0	0	13	Maker.Notes_x!App
+windows
+window	2	1	0	0	5	0	0	13	
+windows
+window	1	1	0	0	5	0	0	11	
+tick
+windows
+window	1	1	0	0	5	0	0	14	
+window	2	1	0	0	5	0	0	13	
+windows
+window	1	1	0	0	5	0	0	12	
+windows
+window	1	1	0	0	5	0	1	11	
+window	3	1	0	0	5	0	1	13	
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+tick
+tick
+windows
+window	1	1	0	0	5	0	1	14	-
+window	2	1	0	0	5	0	0	14	
+window	3	1	0	0	5	0	0	15	
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+line	{"ids":["Player","player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+tick
+line	{"ids":["player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	1	0	0	5	1	1	15	chat
+window	2	0	0	0	5	1	0	11	chat
+window	3	1	0	0	5	0	0	12	Maker.Notes_x!App
+window	4	1	0	0	5	0	0	11	
+windows
+window	1	1	0	0	5	1	0	15	chat
+window	2	1	0	0	5	0	0	10	
+window	3	1	0	0	5	0	0	11	chat
+line	{"ids":["player","Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":["player","Chat"],"type":"running"}
+line	{"ids":["Maker.Notes_x!App","Player"],"cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+tick
+session	any-12
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+windows
+window	1	1	0	0	5	0	0	11	-
+window	2	1	0	0	5	0	0	13	Maker.Notes_x!App
+tick
+tick
+line	{"ids":["Chat","gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+tick
+tick
+line	{"ids":["gone","player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	12	chat
+window	2	0	0	0	5	0	0	13	-
+window	3	1	0	0	5	0	0	14	
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"id":"CHAT","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Chat"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	1	1	10	
+window	2	1	0	0	5	0	0	10	-
+window	3	1	0	0	5	0	0	12	chat
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+say	{"ids":["player"],"type":"running"}
+windows
+window	1	1	0	0	5	0	1	13	-
+window	2	1	0	0	5	0	0	13	Maker.Notes_x!App
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+say	{"ids":[],"type":"running"}
+windows
+window	2	1	0	0	5	0	0	13	
+window	3	1	0	0	5	0	1	12	chat
+tick
+line	{"ids":["gone","Chat"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+windows
+window	1	1	0	0	5	0	0	12	chat
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"id":"CHAT","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Chat"}
+say	{"ids":[],"type":"running"}
+windows
+tick
+windows
+window	1	1	0	0	5	0	0	14	chat
+window	2	1	0	0	5	0	1	15	
+window	3	0	0	0	5	0	0	15	chat
+window	4	1	0	0	5	0	0	15	-
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	13	chat
+tick
+session	any-13
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	1	14	
+line	{"ids":["Maker.Notes_x!App","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	1	14	
+tick
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+windows
+window	2	0	0	0	5	0	0	11	
+tick
+say	{"ids":[],"type":"running"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+say	{"ids":[],"type":"running"}
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+tick
+windows
+window	1	1	0	0	5	0	0	12	
+windows
+window	1	1	0	0	5	0	0	13	
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Player","player"],"cmd":"watch"}
+say	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	11	
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	0	0	0	5	0	0	14	
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+windows
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+window	3	1	0	0	5	1	0	10	chat
+window	4	1	0	0	5	0	1	14	
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":["Player","player"],"type":"running"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"ids":["Chat"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	1	13	
+window	2	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	3	1	0	0	5	0	1	10	
+tick
+session	any-14
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	1	0	0	5	0	0	13	chat
+windows
+window	2	1	0	0	5	0	1	10	chat
+window	3	0	0	0	5	0	0	11	
+window	4	1	0	0	5	0	0	12	
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"ids":[],"cmd":"watch"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+windows
+window	1	1	0	0	5	1	1	13	chat
+window	2	1	0	0	5	0	0	11	-
+window	3	0	0	0	5	1	0	15	
+window	4	0	0	0	5	1	1	12	
+line	{"ids":[],"cmd":"watch"}
+tick
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"ids":["Chat","player","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	2	1	0	0	5	0	0	11	
+windows
+window	1	1	0	0	5	1	0	14	
+window	2	0	0	0	5	0	0	11	
+windows
+window	1	1	0	0	5	0	0	14	
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+tick
+windows
+window	2	0	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	14	
+windows
+window	1	1	0	0	5	0	0	12	chat
+tick
+say	{"ids":["Chat"],"type":"running"}
+tick
+line	{"ids":["Chat"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+line	{"ids":["player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+line	{"ids":["Chat","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	10	
+window	3	1	0	0	5	0	0	10	-
+window	4	1	0	0	5	0	0	13	
+tick
+session	any-15
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"ids":[],"cmd":"watch"}
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"ids":[],"cmd":"watch"}
+line	{"ids":[],"cmd":"watch"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	13	-
+window	2	1	0	0	5	0	1	15	
+window	3	1	0	0	5	0	0	14	
+window	4	1	0	0	5	1	0	12	
+tick
+tick
+windows
+window	1	1	0	0	5	0	1	15	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	13	
+line	{"ids":["player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	14	
+window	2	1	0	0	5	0	0	14	-
+window	3	1	0	0	5	0	0	15	
+window	4	1	0	0	5	0	0	13	
+tick
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","player","gone","gone"],"cmd":"watch"}
+say	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+line	{"ids":["Chat","Chat","Maker.Notes_x!App","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+windows
+window	2	1	0	0	5	0	0	10	-
+window	4	1	0	0	5	0	0	10	chat
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	0	12	chat
+window	3	1	0	0	5	0	0	13	-
+window	4	1	0	0	5	1	0	12	chat
+line	{"ids":["Player","gone"],"cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+tick
+windows
+window	1	1	0	0	5	0	0	11	
+window	2	1	0	0	5	0	0	11	
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Player","gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":[],"type":"running"}
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+say	{"ids":[],"type":"running"}
+tick
+tick
+session	any-16
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	2	1	0	0	5	0	0	12	-
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"ids":["gone","player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	11	
+window	2	1	0	0	5	0	0	11	-
+tick
+windows
+window	1	0	0	0	5	0	0	12	
+window	2	1	0	0	5	0	1	13	
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	1	10	
+window	3	1	0	0	5	0	1	14	
+window	4	1	0	0	5	1	1	10	Maker.Notes_x!App
+windows
+window	1	1	0	0	5	1	1	12	chat
+window	2	0	0	0	5	0	1	12	
+tick
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+tick
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":[],"type":"running"}
+windows
+tick
+session	any-17
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	1	0	0	5	1	0	14	chat
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	13	
+window	2	1	0	0	5	0	0	12	-
+window	3	1	0	0	5	0	0	12	
+windows
+window	1	1	0	0	5	0	1	12	
+windows
+window	1	1	0	0	5	0	0	14	chat
+window	4	1	0	0	5	0	0	14	chat
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	12	-
+line	{"ids":["Player","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["Maker.Notes_x!App","Maker.Notes_x!App","Chat","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	1	10	-
+line	{"ids":[],"cmd":"watch"}
+tick
+line	{"ids":["gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	12	-
+window	2	1	0	0	5	1	1	14	-
+windows
+window	3	1	0	0	5	0	0	14	
+window	4	1	0	0	5	0	0	13	
+windows
+window	1	1	0	0	5	0	0	14	-
+window	2	1	0	0	5	1	0	11	
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+say	{"ids":[],"type":"running"}
+windows
+window	2	1	0	0	5	0	1	15	
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	10	
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","gone","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	0	0	0	5	0	1	15	-
+window	2	1	0	0	5	0	0	15	
+window	3	1	0	0	5	0	0	14	Maker.Notes_x!App
+line	{"ids":[],"cmd":"watch"}
+windows
+window	1	1	0	0	5	0	0	13	-
+window	2	1	0	0	5	0	0	13	
+tick
+tick
+session	any-18
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	13	-
+window	2	1	0	0	5	0	1	10	chat
+line	{"id":"Player","cmd":"launch"}
+did	restore	2
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Müsik 日本"}
+tick
+windows
+window	1	0	0	0	5	0	0	12	
+window	3	1	0	0	5	0	0	11	
+window	4	1	0	0	5	0	1	14	
+tick
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	1	12	
+tick
+tick
+windows
+window	1	1	0	0	5	1	1	15	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	12	-
+windows
+window	1	1	0	0	5	0	0	13	
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+line	{"ids":["Player","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	0	0	0	5	0	0	12	Maker.Notes_x!App
+window	2	1	0	0	5	0	1	10	chat
+tick
+say	{"ids":["Player"],"type":"running"}
+tick
+tick
+tick
+tick
+windows
+window	1	1	0	0	5	0	1	15	-
+line	{"ids":[],"cmd":"watch"}
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	0	0	0	5	0	0	11	
+window	2	1	0	0	5	0	1	13	-
+windows
+window	1	1	0	0	5	0	0	12	
+window	2	1	0	0	5	0	1	15	chat
+tick
+session	any-19
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+windows
+window	1	1	0	0	5	0	0	11	chat
+windows
+window	3	1	0	0	5	0	1	14	-
+window	4	1	0	0	5	0	1	12	
+windows
+window	1	1	0	0	5	0	1	13	Maker.Notes_x!App
+window	2	1	0	0	5	0	1	14	-
+tick
+windows
+window	2	1	0	0	5	0	0	13	
+line	{"ids":[],"cmd":"watch"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	2	1	0	0	5	0	1	15	
+line	{"ids":[],"cmd":"watch"}
+windows
+window	1	1	0	0	5	0	0	15	
+line	{"ids":["Maker.Notes_x!App","Player","player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+windows
+window	2	1	0	0	5	1	0	11	chat
+window	3	1	0	0	5	0	0	15	
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	0	0	0	5	0	1	14	
+window	2	1	0	0	5	0	0	11	-
+window	3	1	0	0	5	1	0	11	
+line	{"ids":[],"cmd":"watch"}
+line	{"ids":["Player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Maker.Notes_x!App","Player"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+windows
+window	1	1	0	0	5	0	1	11	
+window	2	1	0	0	5	1	0	12	
+window	3	1	0	0	5	0	0	14	-
+tick
+windows
+window	2	0	0	0	5	0	0	14	chat
+line	{"ids":["Chat","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"ids":["Chat"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+session	any-20
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	2	1	0	0	5	0	1	10	
+window	3	1	0	0	5	0	0	11	
+window	4	1	0	0	5	0	0	10	
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+windows
+window	1	1	0	0	5	0	1	14	-
+window	2	1	0	0	5	0	0	13	
+window	3	1	0	0	5	0	0	13	
+line	{"ids":["gone","Chat","gone","Chat"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"ids":[],"cmd":"watch"}
+line	{"ids":["Maker.Notes_x!App","player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+tick
+windows
+line	{"ids":[],"cmd":"watch"}
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+windows
+tick
+windows
+window	1	1	0	0	5	0	0	12	
+window	2	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	1	13	
+window	4	1	0	0	5	0	0	15	
+tick
+windows
+window	1	1	0	0	5	0	1	11	
+window	2	1	0	0	5	0	0	13	-
+window	3	1	0	0	5	0	0	10	
+windows
+window	1	1	0	0	5	0	0	14	-
+window	2	0	0	0	5	0	0	13	
+window	3	1	0	0	5	0	0	13	
+windows
+window	1	0	0	0	5	1	1	15	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	15	chat
+window	3	1	0	0	5	1	0	10	
+windows
+window	1	1	0	0	5	1	0	11	Maker.Notes_x!App
+window	2	1	0	0	5	1	0	15	
+window	3	1	0	0	5	0	1	13	Maker.Notes_x!App
+tick
+windows
+window	1	1	0	0	5	0	0	15	
+window	4	1	0	0	5	0	0	14	chat
+windows
+window	1	1	0	0	5	0	0	12	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	10	-
+windows
+window	1	1	0	0	5	0	0	10	-
+window	2	1	0	0	5	0	0	15	-
+window	3	0	0	0	5	0	0	15	
+window	4	1	0	0	5	0	0	12	chat
+tick
+windows
+window	1	1	0	0	5	0	0	12	
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Chat"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+tick
+session	any-21
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	1	0	0	5	0	0	10	chat
+line	{"ids":["Player","Player","Chat","player"],"cmd":"watch"}
+say	{"ids":["Player","Player","Chat","player"],"type":"running"}
+line	{"id":"Player","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	1
+say	{"type":"log","msg":"focused Müsik 日本"}
+say	{"ids":["Player","Player","Chat","player"],"type":"running"}
+tick
+windows
+window	1	0	0	0	5	0	0	15	
+windows
+window	1	1	0	0	5	0	1	14	-
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	1	14	Maker.Notes_x!App
+tick
+say	{"ids":["Player","Player","player"],"type":"running"}
+line	{"ids":["Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+line	{"ids":["Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	restore	2
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":[],"type":"running"}
+windows
+window	2	0	0	0	5	0	0	11	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	13	chat
+window	4	1	0	0	5	0	0	12	-
+tick
+say	{"ids":["Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+tick
+line	{"ids":["gone","Chat","Player"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+windows
+window	2	1	0	0	5	1	0	13	-
+windows
+window	1	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	15	chat
+window	3	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	4	1	0	0	5	0	0	11	
+tick
+say	{"ids":[],"type":"running"}
+windows
+window	2	1	0	0	5	0	0	12	
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	12	
+tick
+session	any-22
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	2	1	0	0	5	0	0	12	
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	1	0	0	5	1	1	11	chat
+window	3	1	0	0	5	0	1	10	
+windows
+window	1	1	0	0	5	0	0	15	Maker.Notes_x!App
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	1	0	0	5	0	0	11	
+window	2	1	0	0	5	1	0	14	
+window	3	1	0	0	5	0	1	10	chat
+windows
+window	1	1	0	0	5	0	0	14	
+line	{"ids":["Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+windows
+window	2	0	0	0	5	0	0	10	
+window	3	1	0	0	5	0	0	11	
+tick
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+windows
+window	1	0	0	0	5	0	0	13	chat
+window	2	1	0	0	5	1	1	12	chat
+window	3	1	0	0	5	0	0	13	Maker.Notes_x!App
+windows
+window	2	1	0	0	5	0	0	11	
+windows
+window	1	1	0	0	5	0	0	11	Maker.Notes_x!App
+line	{"ids":["Chat","gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	0	0	0	5	0	0	13	-
+window	2	1	0	0	5	0	0	13	
+window	3	1	0	0	5	0	0	10	-
+windows
+window	1	0	0	0	5	0	0	13	chat
+windows
+windows
+window	1	1	0	0	5	0	0	12	
+window	2	1	0	0	5	0	0	10	
+window	3	1	0	0	5	0	1	15	
+window	4	1	0	0	5	0	1	10	Maker.Notes_x!App
+tick
+say	{"ids":["Chat"],"type":"running"}
+windows
+window	1	0	0	0	5	0	0	14	
+windows
+window	1	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	14	chat
+windows
+window	1	1	0	0	5	0	0	14	-
+window	2	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	14	Maker.Notes_x!App
+tick
+say	{"ids":[],"type":"running"}
+session	any-23
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+tick
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Maker.Notes_x!App","player","gone"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App","player"],"type":"running"}
+tick
+windows
+window	1	1	0	0	5	0	0	15	
+window	2	1	0	0	5	0	0	10	
+windows
+window	1	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	2	1	0	0	5	0	1	14	Maker.Notes_x!App
+windows
+window	1	1	0	0	5	0	1	11	
+window	2	1	0	0	5	0	0	13	chat
+window	3	1	0	0	5	1	0	11	Maker.Notes_x!App
+window	4	1	0	0	5	0	0	15	
+line	{"ids":["player","Chat","player"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+windows
+window	3	1	0	0	5	1	0	10	
+windows
+window	1	1	0	0	5	0	1	11	chat
+window	2	1	0	0	5	0	0	10	
+window	3	1	0	0	5	1	0	13	Maker.Notes_x!App
+window	4	1	0	0	5	0	0	11	
+windows
+window	1	0	0	0	5	0	0	11	
+window	3	1	0	0	5	0	0	11	chat
+tick
+tick
+windows
+window	1	1	0	0	5	1	1	13	
+window	2	1	0	0	5	0	0	12	
+window	3	1	0	0	5	0	1	13	Maker.Notes_x!App
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+tick
+line	{"ids":["Player","Chat","player","Player"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+tick
+line	{"ids":["Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+window	2	1	0	0	5	1	1	14	Maker.Notes_x!App
+tick
+say	{"ids":["Player"],"type":"running"}
+session	any-24
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+windows
+window	1	1	0	0	5	0	1	13	
+tick
+windows
+window	1	1	0	0	5	0	0	12	Maker.Notes_x!App
+window	2	0	0	0	5	0	0	13	
+window	3	1	0	0	5	0	1	13	-
+windows
+window	1	1	0	0	5	0	1	11	
+line	{"ids":[],"cmd":"watch"}
+windows
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	14	Maker.Notes_x!App
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"id":"CHAT","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Chat
+say	{"type":"log","msg":"launched Chat"}
+tick
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	13	
+window	3	1	0	0	5	0	0	15	
+window	4	1	0	0	5	0	0	11	chat
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+line	{"ids":["Player","Player","gone","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+windows
+tick
+windows
+window	1	1	0	0	5	0	0	15	chat
+window	2	1	0	0	5	0	0	12	chat
+tick
+session	any-25
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	2	1	0	0	5	0	0	14	chat
+windows
+window	1	1	0	0	5	0	0	11	
+line	{"ids":["Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+tick
+line	{"ids":["gone","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+windows
+window	3	1	0	0	5	0	1	13	chat
+window	4	1	0	0	5	0	0	15	
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+say	{"ids":[],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+tick
+line	{"ids":["player","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	1	13	
+window	3	1	0	0	5	0	0	15	
+window	4	1	0	0	5	0	0	11	
+tick
+line	{"ids":["gone","Player","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+tick
+tick
+windows
+window	1	1	0	0	5	1	1	13	Maker.Notes_x!App
+window	2	1	0	0	5	1	1	11	chat
+windows
+window	2	1	0	0	5	0	0	15	
+tick
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+tick
+tick
+session	any-26
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	2	1	0	0	5	0	0	15	-
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+windows
+window	1	0	0	0	5	0	0	13	-
+window	2	1	0	0	5	1	0	10	
+tick
+line	{"ids":["Player","gone","Player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick
+windows
+window	2	0	0	0	5	0	0	11	-
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	2	1	0	0	5	0	0	14	
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	1	15	Maker.Notes_x!App
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+windows
+window	1	1	0	0	5	0	0	12	chat
+window	3	1	0	0	5	0	0	12	
+window	4	1	0	0	5	0	0	15	
+line	{"ids":[],"cmd":"watch"}
+tick
+line	{"ids":["player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+windows
+window	1	1	0	0	5	0	0	11	-
+window	2	1	0	0	5	0	0	14	
+window	3	1	0	0	5	0	0	10	Maker.Notes_x!App
+tick
+say	{"ids":["player"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	12	chat
+line	{"ids":["player","gone","Chat","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":["Chat"],"type":"running"}
+tick
+tick
+session	any-27
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	0	0	0	5	0	0	11	-
+window	2	1	0	0	5	0	0	13	
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+tick
+tick
+tick
+windows
+window	1	1	0	0	5	0	0	10	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	14	Maker.Notes_x!App
+window	3	1	0	0	5	0	1	14	Maker.Notes_x!App
+tick
+tick
+line	{"ids":["Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+tick
+tick
+tick
+tick
+line	{"ids":["gone","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Player"],"cmd":"watch"}
+say	{"ids":["Player"],"type":"running"}
+line	{"ids":["Player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Maker.Notes_x!App"],"cmd":"watch"}
+say	{"ids":["Player","Maker.Notes_x!App"],"type":"running"}
+tick
+windows
+window	1	1	0	0	5	0	0	14	
+window	2	1	0	0	5	0	0	10	chat
+window	3	1	0	0	5	0	0	15	
+window	4	1	0	0	5	1	0	10	
+windows
+window	2	1	0	0	5	0	0	13	
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	0	11	
+tick
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":["Player","Maker.Notes_x!App"],"type":"running"}
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+windows
+window	1	1	0	0	5	0	0	12	
+windows
+tick
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	15	
+window	2	0	0	0	5	0	0	10	-
+window	3	1	0	0	5	0	0	11	
+window	4	1	0	0	5	0	0	10	chat
+tick
+say	{"ids":["Player","Maker.Notes_x!App"],"type":"running"}
+session	any-28
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+tick
+windows
+window	1	1	0	0	5	0	0	11	-
+window	2	1	0	0	5	0	1	11	chat
+window	3	1	0	0	5	0	0	14	chat
+tick
+windows
+window	2	1	0	0	5	0	0	14	chat
+window	3	1	0	0	5	0	0	10	
+windows
+window	1	1	0	0	5	1	0	10	Maker.Notes_x!App
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+windows
+window	1	1	0	0	5	0	1	15	
+window	3	0	0	0	5	0	1	14	chat
+tick
+line	{"ids":["player","Maker.Notes_x!App","Player","gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	1	0	14	Maker.Notes_x!App
+tick
+tick
+windows
+line	{"ids":["Player","Chat"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+line	{"ids":[],"cmd":"watch"}
+windows
+window	1	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	11	chat
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+tick
+tick
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Player","gone"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	0	1	14	
+windows
+tick
+tick
+session	any-29
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+tick
+line	{"ids":["Maker.Notes_x!App","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Chat"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	11	
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+say	{"ids":["Maker.Notes_x!App"],"type":"running"}
+windows
+window	1	1	0	0	5	1	1	13	
+window	2	1	0	0	5	0	1	12	Maker.Notes_x!App
+window	3	1	0	0	5	1	0	13	
+window	4	1	0	0	5	0	0	11	Maker.Notes_x!App
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	restore	2
+did	alt	down
+did	alt	up
+did	front	2
+say	{"type":"log","msg":"focused Notes"}
+say	{"ids":["Maker.Notes_x!App","Chat"],"type":"running"}
+line	{"ids":[],"cmd":"watch"}
+tick
+tick
+windows
+window	3	1	0	0	5	0	0	10	chat
+window	4	1	0	0	5	0	0	15	
+tick
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"nope","id":"gone"}
+tick
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"id":"CHAT","cmd":"launch"}
+did	alt	down
+did	alt	up
+did	front	3
+say	{"type":"log","msg":"focused Chat"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+tick
+tick
+tick
+windows
+window	1	1	0	0	5	1	1	12	
+window	2	1	0	0	5	0	1	11	
+window	3	1	0	0	5	0	0	11	chat
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+tick
+session	any-30
+say	{"type":"log","msg":"App launcher bridge started"}
+apps
+app	Maker.Notes_x!App	Notes	
+app	Player	Müsik 日本	C:\Apps\Player\player.exe
+app	{6D809377-6AF0-444B-8957-A3773F02200E}\A B\tool.exe	A "B" <tool> & more	C:\Program Files\A B\tool.exe
+app	https://example.com/help	Help	https://example.com/help
+app	Microsoft.AutoGenerated.{0A1B}	Odd	!
+app	Chat	Chat	C:\Users\me\AppData\Local\Chat\Update.exe
+app		No id	C:\x.exe
+process	10	C:\Apps\Player\player.exe	
+process	11	C:\Windows\System32\host.exe	Maker.Notes_x!App
+process	12	C:\Users\me\AppData\Local\Chat\app-2\chat.exe	
+process	13	C:\Program Files\A B\TOOL.exe	
+process	14		
+windows
+window	1	0	0	0	5	0	0	12	
+window	2	1	0	0	5	0	0	13	-
+window	3	1	0	0	5	1	0	12	Maker.Notes_x!App
+windows
+window	1	1	0	0	5	0	0	12	-
+window	2	1	0	0	5	0	0	10	Maker.Notes_x!App
+tick
+windows
+window	1	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	2	1	0	0	5	0	0	10	-
+window	3	1	0	0	5	0	0	10	-
+line	{"ids":["player","player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","Chat"],"cmd":"watch"}
+say	{"ids":["player","player"],"type":"running"}
+windows
+window	1	1	0	0	5	0	0	10	
+window	2	1	0	0	5	1	0	13	
+window	3	1	0	0	5	0	0	12	
+window	4	1	0	0	5	0	0	15	
+tick
+say	{"ids":["player","player","Chat"],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+windows
+window	1	0	0	0	5	0	0	14	
+line	{"id":"gone","cmd":"launch"}
+say	{"type":"log","msg":"not a Start menu app: gone"}
+say	{"ids":[],"type":"running"}
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+tick
+windows
+window	1	1	0	0	5	1	0	12	
+window	2	1	0	0	5	0	0	13	Maker.Notes_x!App
+window	3	1	0	0	5	0	0	15	Maker.Notes_x!App
+window	4	1	0	0	5	0	0	10	
+line	{"out":"C:\\icons\\x.png","cmd":"icon","id":"gone"}
+say	{"type":"log","msg":"icon failed for gone: Exception calling \"SaveIcon\" with \"3\" argument(s): \"made up: no such app\""}
+say	{"ok":false,"id":"gone","type":"icon"}
+say	{"ids":["player","player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"type":"running"}
+windows
+window	2	1	0	0	5	0	0	13	chat
+window	3	1	0	0	5	0	1	12	
+windows
+window	1	1	0	0	5	1	0	12	
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe","player"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":[],"type":"running"}
+windows
+line	{"id":"Maker.Notes_x!App","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Maker.Notes_x!App
+say	{"type":"log","msg":"launched Notes"}
+say	{"ids":[],"type":"running"}
+tick
+line	{"id":"Player","cmd":"launch"}
+did	start	"explorer.exe" shell:AppsFolder\Player
+say	{"type":"log","msg":"launched Müsik 日本"}
+say	{"ids":[],"type":"running"}
+line	{"ids":["player","player","{6D809377-6AF0-444B-8957-A3773F02200E}\\A B\\tool.exe"],"cmd":"watch"}
+say	{"ids":[],"type":"running"}
+tick

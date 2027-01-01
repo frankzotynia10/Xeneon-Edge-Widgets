@@ -1,5 +1,6 @@
 // edge-native.exe, the small native program in ../edge-native: where it is, whether it or a PowerShell script runs
-// Apple Music's media bridge, its audio bridge, the Deck's key sender and the mouse lock, and keeping those running.
+// Apple Music's media bridge, its audio bridge, the Deck's key sender, the mouse lock and the App launcher's bridge, and
+// keeping those running.
 // Shared by the helpers and the dashboard, which use the exe.
 'use strict';
 const path = require('path');
@@ -82,6 +83,13 @@ const BRIDGES = {
       const { width, height } = o.screen();
       return isSide(width) && isSide(height) ? null : `screen size ${JSON.stringify(width)} x ${JSON.stringify(height)} is not two whole numbers from 1 to 65535`;
     }
+  },
+  // Start menu apps, their icons, which are open, and opening one: edge-native launcher, or launcher.ps1. A helper's again.
+  launcher: {
+    ...HELPERS, title: 'App launcher bridge', name: 'app launcher bridge', chooser: 'launcherBridgeChooser', runner: 'launcherBridge', script: 'launcher.ps1', own: [],
+    scriptArgs: () => [],
+    exeArgs: () => ['launcher'],
+    exeCannot: () => null
   }
 };
 
@@ -262,6 +270,9 @@ const deckBridge = options => runBridge(BRIDGES.deck, options);
 // The mouse lock takes screen: a function that gives { width, height }. Its dir is the dashboard's folder as well.
 const mouseLockBridgeChooser = options => bridgeChooser(BRIDGES.mouseLock, options);
 const mouseLockBridge = options => runBridge(BRIDGES.mouseLock, options);
+// The App launcher's bridge takes no options of its own (launcher-edge/helper/bridge.js).
+const launcherBridgeChooser = options => bridgeChooser(BRIDGES.launcher, options);
+const launcherBridge = options => runBridge(BRIDGES.launcher, options);
 
 module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
-  mouseLockBridgeChooser, mouseLockBridge, dropFailedWrites };
+  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, dropFailedWrites };

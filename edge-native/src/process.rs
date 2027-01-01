@@ -1,7 +1,8 @@
-// The names of running processes, the way the scripts see them. Shared by the audio bridge and the Deck's key sender.
+// The names of running processes, the way the scripts see them. Shared by the audio bridge, the Deck's key sender and the
+// App launcher's bridge.
 
 use windows::core::PWSTR;
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -21,26 +22,35 @@ pub fn image_name(path: &str) -> &str {
     }
 }
 
+/// The path of a running process's exe, or None when Windows won't tell. `process` has to be open for that.
+pub fn image_path(process: HANDLE) -> Option<String> {
+    let mut path = [0u16; 1024];
+    let mut len = path.len() as u32;
+    // SAFETY: the buffer is as long as the call is told. A handle that is not a process's is refused.
+    unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(path.as_mut_ptr()),
+            &mut len,
+        )
+    }
+    .ok()?;
+    Some(String::from_utf16_lossy(
+        &path[..(len as usize).min(path.len())],
+    ))
+}
+
 /// The name of a running process, or None when it is gone.
 pub fn process_name(pid: u32) -> Option<String> {
-    // SAFETY: the handle is closed again, and the buffer is as long as the call is told.
+    // SAFETY: the handle is closed again.
     let path = unsafe {
         OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
             .ok()
             .and_then(|process| {
-                let mut path = [0u16; 1024];
-                let mut len = path.len() as u32;
-                let named = QueryFullProcessImageNameW(
-                    process,
-                    PROCESS_NAME_WIN32,
-                    PWSTR(path.as_mut_ptr()),
-                    &mut len,
-                );
+                let path = image_path(process);
                 let _ = CloseHandle(process);
-                named.ok()?;
-                Some(String::from_utf16_lossy(
-                    &path[..(len as usize).min(path.len())],
-                ))
+                path
             })
     };
     // A process that may not be opened (it runs as somebody else) is still in the list of all processes, which is

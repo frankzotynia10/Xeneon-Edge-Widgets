@@ -39,11 +39,17 @@ An error about `icuewidget` at the end is fine: that step only makes the package
 ## How it works
 - `widget-src/` is the widget source. `build.js` fills in the slot dropdowns and writes `widget/` plus `app-launcher.icuewidget`. Edit `widget-src/`, not `widget/`.
 - `helper/index.js` runs inside the combined Edge helper on `localhost:6794`. It serves the icons and the open/closed state, and it only launches apps that are in the Start menu.
-- `helper/launcher.ps1` does the Windows side:
+- The app launcher bridge does the Windows side. It's `edge-native.exe` (`edge-native launcher`), a small native program, or the PowerShell script `helper/launcher.ps1` where the exe isn't there:
   - **App list:** reads the Start menu (`shell:AppsFolder`).
   - **Icons:** extracts them at 256 px into `helper/icons`.
   - **Open apps:** finds them by the app ID or exe path of each window.
   - **Launching:** opens apps through `shell:AppsFolder`.
+
+### The bridge: exe or script
+`edge-native.exe` (source in `../edge-native`) takes a few MB of memory where PowerShell took about 60 to 90. `helper/helper.log` says which one runs: `Started app launcher bridge (pid ...) via edge-native` or `via powershell`, followed by the number of `Start menu apps` it found.
+- The installed Edge Dashboard ships the exe. A git checkout without it uses `helper/launcher.ps1` automatically; to get the exe there too, run `cargo build --release` in `edge-native/` (needs [Rust](https://rustup.rs)).
+- If the exe can't be started, or stops right after starting three times in a row, the helper switches to the script by itself until it restarts.
+- To force the script, set `"native": false` in `helper/config.json` (optional; copy `config.example.json` to start) and restart the helper.
 
 ## Limits
 - **Running dot for game launchers:** a game started through a launcher counts as running only if its exe is in the launcher's folder. For example, Battle.net's dot follows Battle.net itself, not the game.

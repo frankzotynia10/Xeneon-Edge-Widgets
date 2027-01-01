@@ -32,6 +32,7 @@ use windows::Storage::Streams::{
     InMemoryRandomAccessStream,
 };
 
+use crate::failure::Failure;
 use crate::text::{base64, push_json_string, seconds};
 use crate::{try_write_line, write_line};
 
@@ -382,27 +383,6 @@ fn next_look_at(now: Instant, last_read_failed: bool, art_wake: Option<Instant>)
     match art_wake {
         Some(at) if !last_read_failed => safety_net.min(at.max(now)),
         _ => safety_net,
-    }
-}
-
-/// Why something did not work, for stderr.
-#[derive(Debug, PartialEq)]
-struct Failure(String);
-
-impl From<windows::core::Error> for Failure {
-    fn from(error: windows::core::Error) -> Self {
-        // A call that hands back nothing comes through as an error without a code.
-        if error.code().is_ok() {
-            return Self("Windows returned nothing".into());
-        }
-        let message = error.message().replace(['\r', '\n'], " ");
-        Self(format!("{} (0x{:08X})", message.trim(), error.code().0))
-    }
-}
-
-impl From<String> for Failure {
-    fn from(why: String) -> Self {
-        Self(why)
     }
 }
 

@@ -2,20 +2,26 @@
 //   edge-native --version
 //   edge-native sendkeys <vk> <vk> ...       (decimal virtual-key codes, modifiers first)
 //   edge-native smtc [--app-match <names>]   (media bridge; runs until stdin closes)
+//   edge-native audio [--bands <N>] [--process-match <names>]   (audio bridge; runs until stdin closes)
 // sendkeys presses a key combo via SendInput using hardware scan codes, like discord-edge/helper/sendkeys.ps1.
 // Exit codes: 0 = sent, 1 = SendInput failed, 2 = bad arguments (nothing is pressed).
 // smtc reports the player's state from Windows' media controls and passes commands on to it, like
 // apple-music-edge/helper/smtc.ps1. Exit codes: 0 = stdin closed, 1 = could not start, 2 = bad arguments.
+// audio writes visualizer bars for what Windows is playing, and reads and sets the players' volume, like
+// apple-music-edge/helper/audio.ps1. It runs without a sound device too. Exit codes: as for smtc.
 
+mod audio;
+mod failure;
 mod sendkeys;
 mod smtc;
+mod spectrum;
 mod text;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)";
+const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -23,6 +29,8 @@ enum Command {
     SendKeys(Vec<u16>),
     /// The names of the players to look for.
     Smtc(Vec<String>),
+    /// How many bars, and the names of the players' processes.
+    Audio(audio::Options),
 }
 
 /// Writes one line and flushes it. Never panics: println! and eprintln! panic on a failed write (a closed pipe is
@@ -58,6 +66,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
         },
         Some("sendkeys") => sendkeys::parse_args(args).map(Command::SendKeys),
         Some("smtc") => smtc::parse_args(args).map(Command::Smtc),
+        Some("audio") => audio::parse_args(args).map(Command::Audio),
         Some(other) => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -78,6 +87,7 @@ fn main() -> ExitCode {
         }
         Ok(Command::SendKeys(vks)) => vks,
         Ok(Command::Smtc(names)) => return smtc::run(&names),
+        Ok(Command::Audio(options)) => return audio::run(options),
         Err(message) => return bad_arguments(&message),
     };
     // Every key is checked before the first one is pressed.
@@ -92,8 +102,8 @@ fn main() -> ExitCode {
     }
 }
 
-// These tests cover argument handling and the output helper only. Nothing here may call SendInput, press a key
-// or talk to a media player.
+// These tests cover argument handling and the output helper only. Nothing here may call SendInput, press a key,
+// talk to a media player or open a sound device.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +167,11 @@ mod tests {
                 "--app-match".into(),
                 lone_surrogate.clone(),
             ],
+            vec![
+                OsString::from("audio"),
+                "--process-match".into(),
+                lone_surrogate.clone(),
+            ],
         ] {
             let parsed = unicode_args(args).and_then(parse_args);
             assert!(
@@ -208,6 +223,8 @@ mod tests {
         assert!(parse(&["17"]).is_err());
         assert!(parse(&["SMTC"]).is_err());
         assert!(parse(&["--app-match", "edge"]).is_err());
+        assert!(parse(&["AUDIO"]).is_err());
+        assert!(parse(&["--bands", "48"]).is_err());
     }
 
     #[test]
@@ -287,6 +304,56 @@ mod tests {
         // An empty name would be part of every player's ID.
         for bad in ["", "|", "edge|", "|edge", "a||b"] {
             assert!(parse(&["smtc", "--app-match", bad]).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn audio_takes_the_bars_and_the_names_to_look_for() {
+        let audio = |bands, list: &[&str]| {
+            Command::Audio(audio::Options {
+                bands,
+                names: list.iter().map(|n| n.to_string()).collect(),
+            })
+        };
+        assert_eq!(
+            parse(&["audio"]),
+            Ok(audio(
+                48,
+                &[
+                    "AppleMusic",
+                    "AMPLibraryAgent",
+                    "iTunes",
+                    "apple-music-rust"
+                ]
+            ))
+        );
+        assert_eq!(
+            parse(&[
+                "audio",
+                "--bands",
+                "32",
+                "--process-match",
+                "no-such-player-xyz"
+            ]),
+            Ok(audio(32, &["no-such-player-xyz"]))
+        );
+    }
+
+    #[test]
+    fn audio_refuses_anything_else() {
+        for bad in [
+            &["audio", "--bands"][..],
+            &["audio", "--bands", "0"],
+            &["audio", "--bands", "257"],
+            &["audio", "--bands", "many"],
+            &["audio", "--process-match"],
+            &["audio", "--process-match", ""],
+            &["audio", "--process-match", "a||b"],
+            &["audio", "--app-match", "edge"],
+            &["audio", "48"],
+            &["audio", "--bands", "48", "--bands", "48"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
         }
     }
 }

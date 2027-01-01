@@ -9,7 +9,7 @@ const { spawn } = require('child_process');
 const lights = require('./lights');
 const battery = require('./battery');
 const { keySender } = require('./key-sender');
-const { parseJsonFile } = require('./json-file');
+const { nativePref } = require('./native-pref');
 
 const DECK = process.env.DECK_FILE || path.join(__dirname, 'deck.json');
 const EXAMPLE = path.join(__dirname, 'deck.example.json');
@@ -96,15 +96,6 @@ function heard(line) {
   }
 }
 
-// "native": false in prefs.json (next to this file) keeps edge-native.exe out of it: deck-keys.ps1 then sends the
-// keys, as it did before there was an exe. Read once, when the dashboard starts. The dashboard keeps its own
-// choices in that file and leaves what it doesn't know alone, so a line added by hand stays.
-function nativePref(file) {
-  if (!fs.existsSync(file)) return undefined;
-  try { return parseJsonFile(file).native; }
-  catch (e) { log(`Deck key sender: prefs.json can't be read, so "native" in it counts for nothing: ${e.message}`); return undefined; }
-}
-
 // What the key sender touches the PC with, and where prefs.json is. Only a test hands in its own (test/deck.test.js),
 // so that nothing there starts a process or reads the dashboard's own files.
 const PC = { spawn, setTimeout, exists: fs.existsSync, prefs: path.join(__dirname, 'prefs.json') };
@@ -112,7 +103,7 @@ const PC = { spawn, setTimeout, exists: fs.existsSync, prefs: path.join(__dirnam
 // Made at the first use, and once.
 function keys(pc = PC) {
   if (!sender) sender = keySender({
-    dir: __dirname, native: nativePref(pc.prefs), exists: pc.exists, log: (...a) => log(...a), spawn: pc.spawn, setTimeout: pc.setTimeout,
+    dir: __dirname, native: nativePref(pc.prefs, 'Deck key sender', log), exists: pc.exists, log: (...a) => log(...a), spawn: pc.spawn, setTimeout: pc.setTimeout,
     started: () => { lastWatch = null; pc.setTimeout(updateWatch, 500); },   // a new key sender watches nothing yet
     line: heard
   });

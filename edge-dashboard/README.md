@@ -60,11 +60,15 @@ The mouse lock choice is saved in `prefs.json`, which is git-ignored. Anything e
 Everything that happens goes to **`dashboard.log`**: the Edge found or lost, re-pins, the mouse lock starting or stopping, crashed pages and errors. At 1 MB it rolls over to `dashboard.log.old`. Starting a second copy just brings the running one back up.
 
 ## Mouse lock
-When the dashboard runs on the Edge, `mouse-lock.ps1` keeps the **mouse** off the Edge, like iCUE's mouse lock. **Touch** still works.
+When the dashboard runs on the Edge, a mouse lock keeps the **mouse** off the Edge, like iCUE's. **Touch** still works.
 - **How it works:** a low-level mouse hook drops mouse moves that would land on the Edge. Windows tags taps from the touchscreen and pen, and those pass through.
 - **After a tap:** the next real mouse move sends the cursor back to where it was on your main screen.
 - **Turning it off:** untick **Mouse lock** in the tray menu. Or, to change the default for everyone, set `"mouseLock": false` in `layout.example.json` (yours: `layout.json`).
 - **When it runs:** only in Edge mode, not with `--dev`. The dashboard restarts it if it stops.
+- **What runs it:** `edge-native.exe`, a small native program (source in `../edge-native`), or the PowerShell script `mouse-lock.ps1` where the exe isn't there or won't run. `dashboard.log` says which: `Started mouse lock (pid ...) via edge-native` or `via powershell`. The exe takes about 1 MB of memory, the script about 55.
+  - The exe also stops when the dashboard is killed, so it never leaves a locked mouse behind.
+  - A `screen` size in `layout.json` that isn't in whole numbers goes to the script.
+  - To force the script, put `"native": false` in `prefs.json` (make the file with `{ "native": false }` if it isn't there) and restart the dashboard. That one setting covers both the mouse lock and the Deck's key sender.
 
 ## Settings
 - **Opening it:** choose **Settings…** in the tray menu. The settings window opens on your main screen. Outside Electron, open `http://127.0.0.1:6800/settings`.
@@ -131,7 +135,7 @@ The Deck widget (`deck-edge/`) is a button deck in place of the Virtual Stream D
 - **How keys are sent:** a key sender stays running and sends the keys with `SendInput` to the app in front. It also reports which app that is, for the profiles.
   - It's `edge-native.exe`, a small native program (source in `../edge-native`), or the PowerShell script `deck-keys.ps1` where the exe isn't there or won't run. `dashboard.log` says which: `Started deck key sender (pid ...) via edge-native` or `via powershell`.
   - The installed Edge Dashboard ships the exe. A git checkout without it uses the script automatically; to get the exe there too, run `cargo build --release` in `edge-native/` (needs [Rust](https://rustup.rs)).
-  - To force the script, put `"native": false` in `prefs.json` (make the file with `{ "native": false }` if it isn't there) and restart the dashboard.
+  - To force the script, put `"native": false` in `prefs.json` (make the file with `{ "native": false }` if it isn't there) and restart the dashboard. It covers the [mouse lock](#mouse-lock) too: both then run their scripts.
 - **Batteries:** the key sender, on a thread of its own (`battery.cs` in the script), asks wireless mice and keyboards for their battery once a minute: Razer and Pulsar receivers with their own USB reports, Logitech with HID++ 2.0, Bluetooth LE from what Windows already reads. Only questions are sent, never settings.
   - The Edge window never takes focus, so keys go to the game.
   - The widget only sends which button was pressed. The server looks up what that button does in `deck.json`, so a web page can't make it send keys.

@@ -1,6 +1,6 @@
 // edge-native.exe, the small native program in ../edge-native: where it is, whether it or a PowerShell script runs
-// Apple Music's media bridge, its audio bridge and the Deck's key sender, and keeping those running. Shared by the
-// helpers and the dashboard, which use the exe.
+// Apple Music's media bridge, its audio bridge, the Deck's key sender and the mouse lock, and keeping those running.
+// Shared by the helpers and the dashboard, which use the exe.
 'use strict';
 const path = require('path');
 
@@ -21,6 +21,9 @@ const SHORT_RUNS = 3;        // this many of those in a row, and the script take
 function isPlainNames(match) {
   return typeof match === 'string' && /^[A-Za-z0-9 _-]+(\|[A-Za-z0-9 _-]+)*$/.test(match);
 }
+
+// A width or height that the exe's mouse lock takes, in pixels.
+const isSide = n => Number.isInteger(n) && n >= 1 && n <= 65535;
 
 // What a helper's bridge is, whichever it is.
 //   toRoot     from the folder the script is in (dir) to the root, where edge-native/ is
@@ -66,6 +69,19 @@ const BRIDGES = {
     scriptArgs: () => [],
     exeArgs: () => ['deck'],
     exeCannot: () => null
+  },
+  // Keeps the mouse off the Edge: edge-native mouselock, or mouse-lock.ps1. The dashboard's too (mouse-lock.js).
+  // screen() gives the size of the screen to keep it off, { width, height }, asked for at every start.
+  mouseLock: {
+    title: 'Mouse lock', name: 'mouse lock', chooser: 'mouseLockBridgeChooser', runner: 'mouseLockBridge', script: 'mouse-lock.ps1', own: ['screen'],
+    toRoot: ['..'], host: 'dashboard', shell: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'], restartMs: 3000,
+    stopped: (bridge, code) => `${bridge.title} exited (${code}), restarting in ${bridge.restartMs / 1000} s`,
+    scriptArgs: o => { const { width, height } = o.screen(); return ['-Width', String(width), '-Height', String(height)]; },
+    exeArgs: o => { const { width, height } = o.screen(); return ['mouselock', '--width', String(width), '--height', String(height)]; },
+    exeCannot: o => {
+      const { width, height } = o.screen();
+      return isSide(width) && isSide(height) ? null : `screen size ${JSON.stringify(width)} x ${JSON.stringify(height)} is not two whole numbers from 1 to 65535`;
+    }
   }
 };
 
@@ -243,5 +259,9 @@ const audioBridge = options => runBridge(BRIDGES.audio, options);
 // The Deck's key sender takes no options of its own. Its dir is the dashboard's folder.
 const deckBridgeChooser = options => bridgeChooser(BRIDGES.deck, options);
 const deckBridge = options => runBridge(BRIDGES.deck, options);
+// The mouse lock takes screen: a function that gives { width, height }. Its dir is the dashboard's folder as well.
+const mouseLockBridgeChooser = options => bridgeChooser(BRIDGES.mouseLock, options);
+const mouseLockBridge = options => runBridge(BRIDGES.mouseLock, options);
 
-module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge, dropFailedWrites };
+module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
+  mouseLockBridgeChooser, mouseLockBridge, dropFailedWrites };

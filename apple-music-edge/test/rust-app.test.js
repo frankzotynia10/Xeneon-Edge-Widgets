@@ -29,7 +29,7 @@ async function setup(t, { open = true } = {}) {
   };
   k.says = (...messages) => { for (const m of messages) k.conn.write(JSON.stringify(m) + '\n'); };
   k.close = async () => { for (const c of k.conns) c.destroy(); const s = k.server; k.server = null; if (s) await new Promise(r => s.close(r)); };
-  k.app = rustApp({ connect: net.connect, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: (...a) => k.logs.push(a.join(' ')), changed: () => { k.changes++; }, path: k.path });
+  k.app = rustApp({ connect: net.connect, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: (...a) => k.logs.push(a.join(' ')), changed: () => { k.changes++; if (k.broken) throw new Error('broken'); }, path: k.path });
   t.after(async () => { k.app.stop(); await k.close(); });
   if (open) await k.open();
   k.app.start();
@@ -135,6 +135,35 @@ test('what it does not know is passed over', async t => {
   await until(() => k.app.connected());
   assert.equal(k.app.favorite(), true);
   assert.deepEqual(k.logs, ['apple-music-rust speaks version 2 of its control channel, this helper only version 1', 'Connected to apple-music-rust']);
+});
+
+test('no line can throw into the helper, and the lines after it still count', async t => {
+  const k = await setup(t);
+  await k.joined();
+  const deep = '['.repeat(200_000) + ']'.repeat(200_000), noText = '{"toString":1,"valueOf":1}';
+  for (const [error, type] of [[noText, 'object'], [deep, 'object'], ['7', 'number']]) {
+    k.got.length = 0;
+    const list = assert.rejects(k.app.playlists(), { message: `apple-music-rust said no (${type})` });
+    await until(() => k.got.length);
+    k.conn.write(`{"type":"answer","id":${k.got[0].id},"ok":false,"error":${error}}\n`);
+    await list;
+  }
+  for (const odd of [noText, deep]) {
+    k.conn.write(`${odd}\n{"type":${odd}}\n{"type":"answer","id":${odd},"ok":${odd}}\n{"type":"state","protocol":${odd}}\n`);
+    k.conn.write(`{"type":"state","protocol":1,"song":{"id":${odd}},"favourite":${odd},"can_favourite":${odd}}\n`);
+  }
+  k.says(state(true));
+  await until(() => k.app.favorite() === true);
+  assert.deepEqual(k.logs, ['Connected to apple-music-rust', 'apple-music-rust speaks an unknown version of its control channel, this helper only version 1']);
+
+  // Also when what it is for goes wrong: said once.
+  k.broken = true;
+  const { changes } = k;
+  k.says(state(false), state(true), state(false));
+  await until(() => k.changes === changes + 3);
+  k.broken = false;
+  assert.equal(k.app.favorite(), false);
+  assert.deepEqual(k.logs.slice(2), ['A line from apple-music-rust went wrong, later ones are not logged: broken']);
 });
 
 test('no star without a song, for a station, or when the app does not say', async t => {

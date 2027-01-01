@@ -48,7 +48,7 @@ function lineReader(onLine, tooLong) {
 //   changed()      called when connected() or favorite() may have changed
 //   path           the pipe, pipePath() of this user
 function rustApp({ connect, setTimeout, clearTimeout, log, changed, path = pipePath(process.env.USERNAME) }) {
-  let socket = null, retry = null, stopped = false, oddProtocol = false;
+  let socket = null, retry = null, stopped = false, oddProtocol = false, oddLine = false;
   let said = null;   // what the app last said: { song: id | null, favorite, can }. null while it is not connected
   let tap = null;    // a tap on the star the app has not confirmed: { song, value, taken }
   let seq = 0;
@@ -73,21 +73,29 @@ function rustApp({ connect, setTimeout, clearTimeout, log, changed, path = pipeP
   }
   function again() { if (!stopped) retry = setTimeout(dial, RETRY_MS); }
 
+  // Any program can be behind the pipe, and an error in here would end the helper of all widgets. Said once: such lines
+  // may come by the thousand.
   function onLine(line) {
+    try { read(line); } catch (e) {
+      if (!oddLine) log('A line from apple-music-rust went wrong, later ones are not logged:', e.message);
+      oddLine = true;
+    }
+  }
+  function read(line) {
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'state') onState(msg);
     else if (msg.type === 'answer') {
       if (msg.ok === true) return finish(msg.id, null, msg);
-      const code = String(msg.error);
+      const code = typeof msg.error === 'string' ? msg.error : typeof msg.error;   // an object may not turn into text
       finish(msg.id, new Error(Object.hasOwn(ERRORS, code) ? ERRORS[code] : `apple-music-rust said no (${code.slice(0, 60)})`));
     }
   }
 
   function onState(msg) {
     if (msg.protocol !== PROTOCOL) {
-      if (!oddProtocol) log(`apple-music-rust speaks version ${JSON.stringify(msg.protocol)} of its control channel, this helper only version ${PROTOCOL}`);
+      if (!oddProtocol) log(`apple-music-rust speaks ${typeof msg.protocol === 'number' ? `version ${msg.protocol}` : 'an unknown version'} of its control channel, this helper only version ${PROTOCOL}`);
       oddProtocol = true;
       return;
     }

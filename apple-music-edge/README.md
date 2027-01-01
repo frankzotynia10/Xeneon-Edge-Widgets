@@ -5,7 +5,7 @@
 > **Now runs inside the combined Edge helper** (`../edge-helper`), which a scheduled task keeps running. The installed Edge Dashboard sets that up for you.
 
 Two parts:
-- `helper/`: a small Node script that serves Apple Music to the widget on `ws://localhost:6790`. You don't need an Apple account or API key. It runs three hidden bridges:
+- `helper/`: a small Node script that serves Apple Music to the widget on `ws://localhost:6790`. You don't need an Apple account or API key. It talks to apple-music-rust itself (see below), and runs three hidden bridges:
   - The media bridge reads now playing (title, artwork, progress) from Windows' media controls. It's `edge-native.exe`, a small native program, or the PowerShell script `smtc.ps1` where the exe isn't there.
   - `uia.ps1` (PowerShell) controls Apple Music through Windows UI Automation, the accessibility API screen readers use. This covers favorite, shuffle, repeat, seeking and the library browser. It doesn't move your mouse or type.
   - The audio bridge captures what Windows is playing for the visualizer and sets Apple Music's volume in the Windows volume mixer. It's `edge-native.exe` as well, or the PowerShell script `audio.ps1` where the exe isn't there.
@@ -15,8 +15,12 @@ Works with the Apple Music app from the Microsoft Store.
 
 It also partly works with [apple-music-rust](https://github.com/cheditx/apple-music-rust):
 - **Works:** now playing, play/pause, previous/next, seeking, the visualizer and volume.
-- **Shuffle and repeat** work from apple-music-rust 0.2.9, which offers them through Windows' media controls. That is what its project reports; it has not been tried on a real PC here yet. With an older version the two buttons don't show.
-- **Doesn't work:** favorite (the star) and the library: playlists, search, and playing or shuffling from them. The helper does these by reading the buttons in Apple's own window, and apple-music-rust gives other programs no way to reach them yet. The star stays greyed out and the library says Apple Music is not open.
+- **Shuffle and repeat** work from apple-music-rust 0.2.9, which offers them through Windows' media controls. With an older version the two buttons don't show.
+- **Favorite (the star) and playlists** need apple-music-rust 0.3.1 or newer, with **Settings > Integrations > Allow Other Programs** turned on in it. It's off by default.
+  - The library lists your playlists, without the smart ones, and plays or shuffles one.
+  - While the setting is on, any program of the same Windows user can do the same: there is no password.
+  - This follows the project's documentation and source. It has not been tried with the real app yet.
+- **Doesn't work:** seeing the songs in a playlist, playing one song from it, the Songs list and search. apple-music-rust doesn't offer these to other programs.
 - **Close Apple's app first.** With both open, the widget shows whichever Windows lists first.
 - **Leave its Bit-perfect setting off** if you want the visualizer. It takes the sound card for itself, so there is nothing to capture.
 - **Keep `apple-music-rust` in the file name.** That's how the helper finds it.

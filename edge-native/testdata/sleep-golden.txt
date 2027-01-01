@@ -6,6 +6,7 @@
 # hotkey <text> <modifiers and key it takes, "-" for none, "throws" when the script ends on it> <what it says or ->
 # time <date and time> <what the clock reads> <the line below it>
 # font <name> <size> <colour>        of the first line, and of the second
+# gradient <from> <to> <angle>     what stands in for a wallpaper, as it is written in the source
 # clock <w> <h> <width and height of the first line> <of the second> <offset> <where the first goes> <where the second goes>
 # nudge <from> <to, not included>    the offset to the side, and then up or down
 # wallpaper <name> <the file, in hex>
@@ -188,6 +189,7 @@ time	2026-04-27 18:18:18	6:18	Monday, Apr 27
 time	2026-11-20 22:22:22	10:22	Friday, Nov 20
 font	Segoe UI Light	96	3cffffff
 font	Segoe UI	28	28ffffff
+gradient	ff121628	ff040408	20
 clock	2560	720	220.5	127.69	251.25	37.24	0	0	1169.75	270.535	1154.375	412.225
 clock	2560	720	220.5	127.69	251.25	37.24	-30	16	1139.75	286.535	1124.375	428.225
 clock	2560	720	171.109375	127.6875	199.0625	37.2421875	30	-16	1224.44531	254.535156	1210.46875	396.222656

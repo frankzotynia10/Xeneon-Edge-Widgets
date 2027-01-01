@@ -107,6 +107,8 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   public static void Focus(IntPtr h) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); }
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static void Post(string c, uint m, int w) { PostMessage(FindWindow(c, null), m, (IntPtr)w, IntPtr.Zero); }
   public static bool Shown(string c) { var h = FindWindow(c, null); return h != IntPtr.Zero && IsWindowVisible(h); }
   // Which comes first, front to back: the dashboard or the taskbar?
   public static string First(string title) { IntPtr bar = FindWindow("Shell_TrayWnd", null), w = FindWindow(null, title); if (bar == IntPtr.Zero || w == IntPtr.Zero) return "missing";
@@ -140,6 +142,13 @@ $covers = @(Get-Cover)
 $null = Get-Api http://127.0.0.1:6792/sleep; $null = Wait-For { (Get-Cover) -eq 'True True' } 10; $covers += Get-Cover
 $null = Get-Api http://127.0.0.1:6792/wake; $null = Wait-For { (Get-Cover) -eq 'False False' } 10; $covers += Get-Cover
 Check "Sleep cover goes on and off on a $($screen.Width)x$($screen.Height) screen (says so and is there: $($covers -join ', '))" (($covers -join ', ') -eq 'False False, True True, False False')
+# What Windows sends the window for its hotkey, a tap (WM_LBUTTONDOWN) and Escape (WM_KEYDOWN).
+$covers = @()
+foreach ($off in @(0x0201, 1), @(0x0100, 0x1B)) {
+  [Win]::Post('EdgeNativeSleepCover', 0x0312, 1); $null = Wait-For { (Get-Cover) -eq 'True True' } 10; $covers += Get-Cover
+  [Win]::Post('EdgeNativeSleepCover', $off[0], $off[1]); $null = Wait-For { (Get-Cover) -eq 'False False' } 10; $covers += Get-Cover
+}
+Check "Sleep cover goes on with its hotkey, and off with a tap and with Escape ($($covers -join ', '))" (($covers -join ', ') -eq 'True True, False False, True True, False False')
 $sleepBefore | Set-Content $sleepJson -NoNewline
 
 if ($UpdateDir) {

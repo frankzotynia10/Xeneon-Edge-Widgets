@@ -15,6 +15,7 @@
 //
 // Unlike the script:
 //   - a wallpaper that can't be used is reported when the cover goes on, not at the start and at every "reload"
+//   - a damaged EMF picture counts as one that can't be used. The script shows what could be drawn of it
 //   - an F-key that there is none of (f0, f25, f1x), which ends the script or makes it take another key, is "not
 //     understood", and so is a letter without a key of its own name (é)
 //   - a line break in the hotkey's text doesn't make two lines on stdout
@@ -1685,9 +1686,11 @@ pub mod tests {
         cover.screens_changed(&mut pc);
         assert_eq!(pc.pictures.len(), made + 1);
         assert_eq!(pc.shown.as_ref().unwrap().0, area("0,600,640,648"));
-        // Only moved: the same picture.
+        // Only moved: the same picture, drawn again.
+        let repaints = pc.repaints;
         cover.screens_changed(&mut pc);
         assert_eq!(pc.pictures.len(), made + 1);
+        assert_eq!(pc.repaints, repaints + 1);
     }
 
     #[test]

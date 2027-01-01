@@ -613,6 +613,17 @@ mod tests {
     }
 
     #[test]
+    fn the_gradient_is_the_scripts() {
+        let (from, to, angle) = GRADIENT;
+        let ours = [
+            format!("{from:08x}"),
+            format!("{to:08x}"),
+            angle.to_string(),
+        ];
+        assert_eq!(golden("gradient").collect::<Vec<_>>(), [ours]);
+    }
+
+    #[test]
     fn the_crop_fills_the_screen_and_is_centred() {
         assert_eq!(
             cover_crop(2560, 720, (3840, 2160)),

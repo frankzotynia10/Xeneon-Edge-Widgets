@@ -305,6 +305,7 @@ Say '# settings <how the file is written> <its text> <hotkey> <wallpaper> <dim> 
 Say '# hotkey <text> <modifiers and key it takes, "-" for none, "throws" when the script ends on it> <what it says or ->'
 Say '# time <date and time> <what the clock reads> <the line below it>'
 Say '# font <name> <size> <colour>        of the first line, and of the second'
+Say '# gradient <from> <to> <angle>     what stands in for a wallpaper, as it is written in the source'
 Say '# clock <w> <h> <width and height of the first line> <of the second> <offset> <where the first goes> <where the second goes>'
 Say '# nudge <from> <to, not included>    the offset to the side, and then up or down'
 Say '# wallpaper <name> <the file, in hex>'
@@ -358,6 +359,11 @@ try {
     $fonts = $drawn | ForEach-Object { , $_[1..3] }
   }
   foreach ($font in $fonts) { Say (@('font') + $font) }
+  # Its angle hardly shows in pictures as small as the ones below.
+  $gradient = [regex]::Matches($source, 'new LinearGradientBrush\(new Rectangle\(0, 0, w, h\), Color\.FromArgb\((\d+), (\d+), (\d+)\), Color\.FromArgb\((\d+), (\d+), (\d+)\), (\d+)f\)')
+  if ($gradient.Count -ne 1) { throw 'harness: the source has another gradient' }
+  $n = $gradient[0].Groups[1..7] | ForEach-Object { [int]$_.Value }
+  Say @('gradient', ('ff{0:x2}{1:x2}{2:x2}' -f $n[0..2]), ('ff{0:x2}{1:x2}{2:x2}' -f $n[3..5]), $n[6])
   foreach ($c in @(2560, 720, 220.5, 127.69, 251.25, 37.24, 0, 0), @(2560, 720, 220.5, 127.69, 251.25, 37.24, -30, 16), @(2560, 720, 171.109375, 127.6875, 199.0625, 37.2421875, 30, -16), @(1024, 768, 220.5, 127.69, 251.25, 37.24, 7, -3),
     @(1999, 451, 0.1, 0.3, 0.7, 0.9, -1, 1), @(33, 17, 220.5, 127.69, 251.25, 37.24, 5, 5), @(3840, 2160, 333.3333, 111.1111, 12345.678, 99.99999, 29, 15), @(1, 1, 0, 0, 0, 0, 0, 0)) {
     $drawn = ($cover::Clock($c[0], $c[1], (New-Object Drawing.SizeF $c[2], $c[3]), (New-Object Drawing.SizeF $c[4], $c[5]), $c[6], $c[7]) -split "`n") | ForEach-Object { , ($_ -split "`t") }

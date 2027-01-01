@@ -12,6 +12,8 @@
 
 mod audio;
 mod failure;
+mod log;
+mod process;
 mod sendkeys;
 mod smtc;
 mod spectrum;

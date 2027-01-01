@@ -62,10 +62,10 @@ function rustApp({ connect, setTimeout, clearTimeout, log, changed, path = pipeP
     s.on('data', lineReader(onLine, () => s.destroy()));
     s.on('error', () => {});   // 'close' comes after it
     s.on('close', () => {
-      if (socket !== s) return;
       socket = null;
       const was = said;
-      said = null; tap = null;
+      said = null;
+      // A tap on the star that waits for its answer ends here too; one the app took is over before the next connection.
       for (const id of [...waiting.keys()]) finish(id, new Error(GONE));
       if (was && !stopped) { log('Lost the connection to apple-music-rust'); changed(); }
       again();

@@ -242,6 +242,35 @@ test('two quick taps end where the second one says, and a tap is not carried to 
   assert.equal(k.app.favorite(), false);
 });
 
+test('the time of an earlier tap doesn\'t end a later one', async t => {
+  const k = await setup(t);
+  await k.joined();
+  k.app.tapFavorite();
+  k.says({ type: 'answer', id: 1, ok: true }, state(true));
+  const { changes } = k;
+  await until(() => k.changes > changes);
+  k.app.tapFavorite();
+  assert.equal(k.app.favorite(), false);
+  k.clock.tick(SETTLE_MS);   // the first tap's
+  assert.equal(k.app.favorite(), false);
+});
+
+test('a tap is not carried to the next connection', async t => {
+  const k = await setup(t);
+  for (const taken of [false, true]) {
+    await k.joined();
+    k.got.length = 0;
+    k.app.tapFavorite();
+    await until(() => k.got.length);
+    if (taken) { k.says({ type: 'answer', id: k.got[0].id, ok: true }); await until(() => k.clock.list.some(x => x.at === k.clock.time + SETTLE_MS)); }
+    k.conn.destroy(); k.conn = null;
+    await until(() => !k.app.connected());
+    await retry(k);
+    await k.joined();
+    assert.equal(k.app.favorite(), false);
+  }
+});
+
 test('a playlist is played or shuffled, and a refusal is a sentence', async t => {
   const k = await setup(t);
   await k.joined();
@@ -260,6 +289,7 @@ test('a playlist is played or shuffled, and a refusal is a sentence', async t =>
     k.says({ type: 'answer', id, ...answer });
     assert.equal(await play, message);
   }
+  assert.deepEqual(k.clock.list, []);   // nothing waits for an answer that came
   await assert.rejects(k.app.play('x'.repeat(MAX_SENT), false), { message: 'That is too long for apple-music-rust' });
   assert.equal(k.app.connected(), true);
 });

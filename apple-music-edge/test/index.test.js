@@ -57,6 +57,26 @@ test('the star is Apple\'s while its app is shown, whatever apple-music-rust say
   assert.deepEqual(k.star(), [undefined, true]);
 });
 
+test('the same song in the other player: sent once, and the progress bar goes on where it is', async () => {
+  const k = await start({ rust: said(true) });
+  const line = { updatedAt: 1, canShuffle: true };   // the same timeline on both lines: no news about the position
+  await k.media.says(song(RUST, { ...line, shuffle: false }));
+  k.t.tick(4000);
+  const sent = k.ws.got.length;
+  await k.media.says(song(APPLE, { ...line, shuffle: true }));
+  assert.deepEqual([k.star(), k.ws.state.shuffle, k.ws.state.position], [[undefined, null], true, 14]);
+  assert.equal(k.ws.got.length, sent + 1);
+});
+
+test('the player that is gone takes its star along', async () => {
+  const k = await start({ rust: said(true) });
+  await k.uia.says(window_(false));
+  await k.media.says(song(RUST));
+  assert.deepEqual(k.star(), ['ready', true]);
+  await k.media.says(NONE);   // Apple's window is there
+  assert.deepEqual(k.star(), [undefined, false]);
+});
+
 test('without a player Apple\'s window comes first, then apple-music-rust', async () => {
   const k = await start({ rust: said(false, { song: null, can_favourite: false }) });
   await k.media.says(NONE);
@@ -114,11 +134,14 @@ test('the library of apple-music-rust: its playlists, and playing or shuffling o
     await k.pipe.says({ type: 'answer', id: i, ok: true });
     assert.deepEqual(answer(ws), { req: 'playAll', ok: true });
   }
+  // The app wants true or false, whatever the widget sends.
+  await ws.says({ action: 'browse', req: 'playAll', rid: 4, target: 'p.1', rustApp: true });
+  assert.deepEqual(k.pipe.sent.at(-1), { id: 4, command: 'play_playlist', playlist: 'p.1', shuffle: false });
   for (const req of ['list', 'play', 'search']) {
     await ws.says({ action: 'browse', req, rid: 9, target: 'p.1', rustApp: true });
     assert.deepEqual(answer(ws), { req, ok: false, error: 'apple-music-rust doesn\'t offer that to other programs' });
   }
-  assert.deepEqual([k.pipe.sent.length, k.uia.lines], [3, []]);
+  assert.deepEqual([k.pipe.sent.length, k.uia.lines], [4, []]);
 });
 
 test('what was asked of one player never goes to the other', async () => {

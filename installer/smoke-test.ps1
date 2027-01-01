@@ -131,6 +131,18 @@ $first += [Win]::First('Edge dashboard')
 [Win]::Focus([Win]::FindWindow('Shell_TrayWnd', $null)); Start-Sleep 2; $first += [Win]::First('Edge dashboard')
 Check "dashboard stays in front of the taskbar, also after Explorer restarts (in front: $first)" (@($first | Where-Object { $_ -ne 'dashboard' }).Count -eq 0)
 
+# Soon after the start: the app looks for an update by itself after 30 seconds, and a click on one it has found installs it.
+if ($UpdateDir) {
+  $h = @{ 'x-edge-dashboard' = '1' }
+  Invoke-RestMethod http://127.0.0.1:6800/api/update -Method Post -Headers $h -Body '{}' -ContentType application/json | Out-Null
+  Check 'update found' (Wait-For { (Get-Api http://127.0.0.1:6800/api/update).status -eq 'available' } 40)
+  Invoke-RestMethod http://127.0.0.1:6800/api/update -Method Post -Headers $h -Body '{}' -ContentType application/json | Out-Null
+  Check "updated to $NewVersion and restarted" (Wait-For { (Get-Api http://127.0.0.1:6800/api/update).current -eq $NewVersion } 180)
+  Check 'layout survived' ((Get-Api http://127.0.0.1:6800/layout.json).pages[0].name -eq 'Mine')
+  Check 'helper restarted' ((Wait-For { Get-Api http://127.0.0.1:6795/state }) -and [int](Get-Content "$app\edge-helper\edge-helper.pid") -ne $helperId)
+  Stop-Process -Id $web.Id
+}
+
 # The sleep cover on a real screen. This PC has none of the Edge's size, so sleep.json is given the size of the one it
 # has for a moment; the helper passes such an edit on by itself. The window is looked at too, not only what the cover says.
 Add-Type -AssemblyName System.Windows.Forms
@@ -138,6 +150,7 @@ $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $sleepJson = "$app\edge-helper\sleep.json"; $sleepBefore = Get-Content $sleepJson -Raw
 function Get-Reloads { @(Select-String -Path $systemLog -Pattern 'sleep: info reloaded' -ErrorAction SilentlyContinue).Count }
 function Get-Cover { "$((Get-Api http://127.0.0.1:6792/sleep/status).sleeping) $([Win]::Shown('EdgeNativeSleepCover'))" }
+$null = Wait-For { (Get-Api http://127.0.0.1:6792/sleep/status).running } 30   # an update has just restarted it
 $reloads = Get-Reloads
 $sleepBefore -replace '"screenWidth":\s*\d+', "`"screenWidth`": $($screen.Width)" -replace '"screenHeight":\s*\d+', "`"screenHeight`": $($screen.Height)" | Set-Content $sleepJson
 Check 'Sleep cover hears of an edit of sleep.json' (Wait-For { (Get-Reloads) -gt $reloads } 20)
@@ -160,17 +173,6 @@ foreach ($off in @(0x0201, 1), @(0x0100, 0x1B)) {
 }
 Check "Sleep cover goes on with its hotkey, and off with a tap and with Escape ($($covers -join ', '))" (($covers -join ', ') -eq 'True True, False False, True True, False False')
 $sleepBefore | Set-Content $sleepJson -NoNewline
-
-if ($UpdateDir) {
-  $h = @{ 'x-edge-dashboard' = '1' }
-  Invoke-RestMethod http://127.0.0.1:6800/api/update -Method Post -Headers $h -Body '{}' -ContentType application/json | Out-Null
-  Check 'update found' (Wait-For { (Get-Api http://127.0.0.1:6800/api/update).status -eq 'available' } 40)
-  Invoke-RestMethod http://127.0.0.1:6800/api/update -Method Post -Headers $h -Body '{}' -ContentType application/json | Out-Null
-  Check "updated to $NewVersion and restarted" (Wait-For { (Get-Api http://127.0.0.1:6800/api/update).current -eq $NewVersion } 180)
-  Check 'layout survived' ((Get-Api http://127.0.0.1:6800/layout.json).pages[0].name -eq 'Mine')
-  Check 'helper restarted' ((Wait-For { Get-Api http://127.0.0.1:6795/state }) -and [int](Get-Content "$app\edge-helper\edge-helper.pid") -ne $helperId)
-  Stop-Process -Id $web.Id
-}
 
 Get-Process 'Edge Dashboard' -ErrorAction SilentlyContinue | Stop-Process -Force
 $un = Get-ChildItem (Split-Path $exe) -Filter 'Uninstall*.exe' | Select-Object -First 1

@@ -1,0 +1,58 @@
+// The Deck's key sender: the process that presses the Deck's keys, sets the volumes, and reports the app in front,
+// the volumes and the batteries. It is edge-native.exe (edge-native deck) or, without it, the PowerShell script
+// deck-keys.ps1: both take the same lines and answer with the same lines. deckBridge (edge-helper/native.js) picks
+// which one runs, starts it, and starts it again when it stops. This sends it commands and reads what it says.
+'use strict';
+const { deckBridge } = require('../edge-helper/native.js');
+
+// Takes deckBridge's options but `stopping` (the dashboard never stops its key sender) and `started`, and:
+//   started()   a new process runs. It knows nothing of the one before it: which apps to watch, say.
+//   line(text)  a line it printed that is not the answer to a command: fg, vol, avol, bats.
+// Returns { start, command }.
+function keySender({ started, line, ...options }) {
+  for (const [k, v] of Object.entries({ started, line })) if (typeof v !== 'function') throw new TypeError(`keySender: option "${k}" must be a function`);
+  const { log } = options;
+  // One for each command that has not been answered yet, oldest first: the process answers them in order, each with
+  // one "ok" or "err <why>".
+  let pending = [];
+
+  const bridge = deckBridge({
+    ...options,
+    stopping: () => false,
+    started: child => {
+      let buf = '';
+      child.stdout.on('data', d => {
+        buf += d.toString('utf8');
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const text = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (text === 'ok' || text.startsWith('err')) {
+            const cb = pending.shift();
+            if (cb) cb(text === 'ok' ? null : new Error(text.slice(4)));
+          } else if (text) line(text);
+        }
+      });
+      child.stderr.on('data', d => log('Deck keys: ' + d.toString().trim()));
+      // Whatever it had not answered, it never will.
+      child.on('exit', () => { for (const cb of pending.splice(0)) cb(new Error('key sender stopped')); });
+      started();
+    }
+  });
+
+  // Sends one line. Resolves on "ok", and rejects with what came after "err", or when the process stops first.
+  // A command that comes while nothing runs starts the process now, without waiting for the restart that is due.
+  function command(text) {
+    return new Promise((resolve, reject) => {
+      bridge.start();
+      const child = bridge.child();
+      // Nothing to write to: it could not be launched, and what runs in its place is not there yet.
+      if (!child || child.pid === undefined || !child.stdin) return reject(new Error('key sender stopped'));
+      pending.push(err => (err ? reject(err) : resolve()));
+      child.stdin.write(text + '\n');
+    });
+  }
+
+  return { start: bridge.start, command };
+}
+
+module.exports = { keySender };

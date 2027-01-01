@@ -1,12 +1,14 @@
 // The Deck widget's back end: the button config (deck.json), running a pressed button's action,
 // and which profile to show for the app in front (e.g. the WoW profile while WoW has focus).
-// Keys are sent by deck-keys.ps1, a PowerShell helper that stays running.
+// Keys are sent by the key sender, a process that stays running: edge-native.exe, or the PowerShell script
+// deck-keys.ps1 without it (key-sender.js).
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const lights = require('./lights');
 const battery = require('./battery');
+const { keySender } = require('./key-sender');
 
 const DECK = process.env.DECK_FILE || path.join(__dirname, 'deck.json');
 const EXAMPLE = path.join(__dirname, 'deck.example.json');
@@ -58,7 +60,7 @@ function findButton(cfg, profile, page, pos) {
 }
 
 // ---------- the key sender ----------
-let helper = null, pending = [], log = () => {};
+let sender = null, log = () => {};
 const state = { fg: '', fullscreen: false, profile: null, volume: null, appVol: {} };
 const listeners = new Set(), volListeners = new Set();
 // Windows UI that shouldn't switch the deck away from the app you were in: Alt+Tab, Task View, the taskbar, Start.
@@ -71,56 +73,48 @@ function profileFor(fg) {
   return (hit || cfg.profiles[0]).id;
 }
 
-function startHelper() {
-  if (helper) return helper;
-  const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'deck-keys.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  helper = p;
-  lastWatch = null; setTimeout(updateWatch, 500);   // a new helper watches nothing yet
-  let buf = '';
-  p.stdout.on('data', d => {
-    buf += d.toString('utf8');
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (line.startsWith('fg ')) {
-        const [, proc, full, cls = ''] = /^fg (\S+) ([01]) ?(.*)$/.exec(line) || [];
-        if (!proc || SHELL_CLASSES.test(cls)) continue;
-        state.fg = proc; state.fullscreen = full === '1';
-        const prof = profileFor(proc);
-        if (prof !== state.profile) { state.profile = prof; for (const fn of listeners) fn({ profile: prof, fg: proc }); }
-        updateWatch();
-      } else if (line.startsWith('vol ')) {
-        const [, lvl, muted] = line.split(' ');
-        state.volume = lvl === '-' ? null : { level: Number(lvl), muted: muted === '1' };
-        emitVolume();
-      } else if (line.startsWith('avol ')) {
-        const [, proc, lvl, muted] = line.split(' ');
-        state.appVol[proc.toLowerCase()] = lvl === '-' ? null : { level: Number(lvl), muted: muted === '1' };
-        emitVolume();
-      } else if (line.startsWith('bats')) {
-        battery.ingest(line);
-      } else if (line === 'ok' || line.startsWith('err')) {
-        const cb = pending.shift();
-        if (cb) cb(line === 'ok' ? null : new Error(line.slice(4)));
-      }
-    }
-  });
-  p.stderr.on('data', d => log('Deck keys: ' + d.toString().trim()));
-  p.on('exit', code => {
-    log(`Deck key sender stopped (${code}), restarting`);
-    helper = null;
-    for (const cb of pending.splice(0)) cb(new Error('key sender stopped'));
-    setTimeout(startHelper, 2000);
-  });
-  return p;
+// What the key sender reports, a line at a time.
+function heard(line) {
+  if (line.startsWith('fg ')) {
+    const [, proc, full, cls = ''] = /^fg (\S+) ([01]) ?(.*)$/.exec(line) || [];
+    if (!proc || SHELL_CLASSES.test(cls)) return;
+    state.fg = proc; state.fullscreen = full === '1';
+    const prof = profileFor(proc);
+    if (prof !== state.profile) { state.profile = prof; for (const fn of listeners) fn({ profile: prof, fg: proc }); }
+    updateWatch();
+  } else if (line.startsWith('vol ')) {
+    const [, lvl, muted] = line.split(' ');
+    state.volume = lvl === '-' ? null : { level: Number(lvl), muted: muted === '1' };
+    emitVolume();
+  } else if (line.startsWith('avol ')) {
+    const [, proc, lvl, muted] = line.split(' ');
+    state.appVol[proc.toLowerCase()] = lvl === '-' ? null : { level: Number(lvl), muted: muted === '1' };
+    emitVolume();
+  } else if (line.startsWith('bats')) {
+    battery.ingest(line);
+  }
 }
-function command(line) {
-  return new Promise((resolve, reject) => {
-    const h = startHelper();
-    pending.push(err => (err ? reject(err) : resolve()));
-    h.stdin.write(line + '\n');
-  });
+
+// "native": false in prefs.json (next to this file) keeps edge-native.exe out of it: deck-keys.ps1 then sends the
+// keys, as it did before there was an exe. Read once, when the dashboard starts. The dashboard keeps its own
+// choices in that file and leaves what it doesn't know alone, so a line added by hand stays.
+function nativePref() {
+  const file = path.join(__dirname, 'prefs.json');
+  if (!fs.existsSync(file)) return undefined;
+  try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).native; }
+  catch (e) { log(`Deck key sender: prefs.json can't be read, so "native" in it counts for nothing: ${e.message}`); return undefined; }
 }
+
+// Made at the first use, and once.
+function keys() {
+  if (!sender) sender = keySender({
+    dir: __dirname, native: nativePref(), exists: fs.existsSync, log: (...a) => log(...a), spawn, setTimeout,
+    started: () => { lastWatch = null; setTimeout(updateWatch, 500); },   // a new key sender watches nothing yet
+    line: heard
+  });
+  return sender;
+}
+const command = line => keys().command(line);
 
 // Runs a configured button. Only actions saved in deck.json can run, never keys sent by the caller.
 // value: only for a slider (a number 0-100, or 'mute' for a tap on its icon).
@@ -185,7 +179,7 @@ function setVolume(v, proc) {
   };
   return loop();
 }
-// Tells deck-keys.ps1 which apps' volumes to report: the ones on app sliders, plus the app in front
+// Tells the key sender which apps' volumes to report: the ones on app sliders, plus the app in front
 // when a slider follows it.
 let lastWatch = null;
 function updateWatch() {
@@ -246,7 +240,7 @@ function iconList() {
 
 function init(opts = {}) {
   if (opts.log) log = opts.log;
-  startHelper();
+  keys().start();
   lights.init({ log });
   battery.setAsk(() => command('B'));
 }

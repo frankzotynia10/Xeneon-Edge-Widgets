@@ -14,6 +14,7 @@ const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { mediaBridge, audioBridge, dropFailedWrites } = require('../../edge-helper/native.js');
 const modes = require('../../edge-helper/modes.js');
+const timeline = require('../../edge-helper/position.js');
 
 const DIR = __dirname;
 const CONFIG_PATH = path.join(DIR, 'config.json');
@@ -50,7 +51,7 @@ const state = {
   // from the UI Automation bridge (uia.ps1)
   ui: false, favorite: null,
   // shuffle and repeat: from uia.ps1 for Apple's app, else from the media bridge when the player offers them
-  // there (see applyModes). The widget shows each only while it is available.
+  // there (edge-helper/modes.js). The widget shows each only while it is available.
   shuffle: false, repeat: 'off', shuffleAvailable: false, repeatAvailable: false,
   // from the audio bridge (edge-native.exe audio, or audio.ps1)
   volume: 1, muted: false, volumeAvailable: false
@@ -65,40 +66,15 @@ function splitArtist(artist, album) {
 
 function snapshot() { return JSON.stringify({ type: 'state', state }); }
 
-// ---------- shuffle and repeat (the deciding is in edge-helper/modes.js) ----------
-let uiModes = { available: false, shuffle: false, repeat: 'off' }; // what uia.ps1 last said
-let mediaModes = modes.fromBridge(null);                           // what the media bridge last said
-let pendingModes = {};                                             // taps the media bridge has not confirmed yet
-
-function modesView() {
-  pendingModes = modes.settle(pendingModes, mediaModes, Date.now());
-  return modes.view(uiModes, mediaModes, pendingModes);
-}
-
-// Puts shuffle and repeat into `state`. True when something the widget shows changed.
-function applyModes() {
-  const v = modesView();
-  const next = { ui: uiModes.available, shuffle: v.shuffle, repeat: v.repeat, shuffleAvailable: v.shuffleAvailable, repeatAvailable: v.repeatAvailable };
-  const changed = Object.keys(next).some(k => state[k] !== next[k]);
-  Object.assign(state, next);
-  return changed;
-}
-
-// A tap on shuffle or repeat in the widget. The button reacts right away; the player's answer corrects it.
-function changeMode(field) {
-  const act = modes.tap(field, modesView());
-  if (!act) return;
-  if (act.via === 'ui') {
-    uiModes[field] = act.value;
-    applyModes(); broadcast();
-    return uiRequest(act.request).catch(() => {});
-  }
-  if (!sendCommand(act.command)) return;
-  pendingModes = modes.tapped(pendingModes, field, act.value, Date.now());
-  applyModes(); broadcast();
-  // A player that said no sends nothing: then the tap is taken back.
-  setTimeout(() => { if (applyModes()) broadcast(); }, modes.PENDING_MS + 50);
-}
+// ---------- shuffle and repeat (edge-helper/modes.js decides and keeps track) ----------
+const modeControl = modes.controller({
+  state,
+  now: () => Date.now(),
+  later: (fn, ms) => setTimeout(fn, ms),
+  sendMedia: cmd => sendCommand(cmd),
+  sendUi: request => { uiRequest(request).catch(() => {}); },
+  broadcast: () => broadcast()
+});
 
 // ---------- websocket server ----------
 const wss = new WebSocketServer({ noServer: true });
@@ -134,7 +110,7 @@ wss.on('connection', (ws, req) => {
     switch (msg.action) {
       case 'shuffle':
       case 'repeat':
-        return changeMode(msg.action);
+        return modeControl.tap(msg.action);
       case 'favorite':
         if (state.favorite !== null) { state.favorite = !state.favorite; broadcast(); }
         return uiRequest({ cmd: 'favorite' }).catch(() => {});
@@ -219,17 +195,23 @@ function currentPosition() {
   return Math.min(state.duration || Infinity, state.position + (Date.now() - state.positionAt) / 1000);
 }
 
-function onBridgeState(s) {
+// Shuffle and repeat go into `state` first; when nothing else on the line is news, they are sent alone and the
+// position the widget is counting from stays as it is.
+function onBridgeState(s) { modeControl.onMedia(s, () => onTrackState(s)); }
+
+let lastTimeline = null;   // the timeline on the state line before this one
+
+// True when the widget was sent the new state.
+function onTrackState(s) {
   const now = Date.now();
-  mediaModes = modes.fromBridge(s);
-  const modesChanged = applyModes();
+  const before = lastTimeline;
+  lastTimeline = timeline.timelineOf(s);
   if (!s.active) {
-    if (state.status !== 'idle') {
-      Object.assign(state, { status: 'idle', title: '', artist: '', album: '', playing: false, position: 0, duration: 0, positionAt: now, trackKey: '', art: null });
-      log('Apple Music session gone');
-      broadcast();
-    } else if (modesChanged) broadcast();
-    return;
+    if (state.status === 'idle') return false;
+    Object.assign(state, { status: 'idle', title: '', artist: '', album: '', playing: false, position: 0, duration: 0, positionAt: now, trackKey: '', art: null });
+    log('Apple Music session gone');
+    broadcast();
+    return true;
   }
   sessionApp = s.app || '';
   const { artist, album } = splitArtist(s.artist, s.album);
@@ -237,8 +219,9 @@ function onBridgeState(s) {
   const expected = currentPosition();
   let changed = state.status !== 'ready' || s.trackKey !== state.trackKey || playing !== state.playing
     || s.title !== state.title || s.duration !== state.duration || s.canNext !== state.canNext || s.canPrev !== state.canPrev;
-  // Only resend position when it drifts from what the widget is already extrapolating (e.g. a seek).
-  if (Math.abs(s.position - expected) > 1.5) changed = true;
+  // Only resend position when it drifts from what the widget is already extrapolating (e.g. a seek). A line
+  // that repeats the timeline of the one before is no news about the position (see edge-helper/position.js).
+  if (timeline.moved(s, before, expected)) changed = true;
 
   if (s.trackKey !== state.trackKey) log(`Now playing: ${s.title} — ${artist}${album ? ' (' + album + ')' : ''}`);
   if (s.art) { if (s.art !== state.art) changed = true; state.art = s.art; }
@@ -252,8 +235,7 @@ function onBridgeState(s) {
     canNext: !!s.canNext, canPrev: !!s.canPrev, duration: s.duration || 0, trackKey: s.trackKey
   });
   if (changed) { state.position = s.position || 0; state.positionAt = now; broadcast(); }
-  // Shuffle or repeat alone: the position the widget is counting from stays as it is.
-  else if (modesChanged) broadcast();
+  return changed;
 }
 
 // ---------- generic PowerShell child with auto-restart ----------
@@ -300,11 +282,13 @@ function onUiLine(line) {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
   if (msg.type === 'ext') {
-    uiModes = { available: !!msg.available, shuffle: !!msg.shuffle, repeat: msg.repeat || 'off' };
-    const favorite = msg.favorite === undefined ? null : msg.favorite;
-    const favoriteChanged = state.favorite !== favorite;
-    state.favorite = favorite;
-    if (applyModes() || favoriteChanged) broadcast();
+    modeControl.onUi(msg, () => {
+      const favorite = msg.favorite === undefined ? null : msg.favorite;
+      if (state.favorite === favorite) return false;
+      state.favorite = favorite;
+      broadcast();
+      return true;
+    });
   } else if (msg.type === 'reply') {
     const p = uiPending.get(msg.id);
     if (!p) return;
@@ -471,7 +455,7 @@ bridge.start();
 ui = startChild('controls', 'uia.ps1', [], onUiLine);
 ui.onExit = () => {
   for (const [, p] of uiPending) { clearTimeout(p.timer); p.reject(new Error('Apple Music controls restarted')); }
-  uiPending.clear(); uiModes = { ...uiModes, available: false }; applyModes(); broadcast();
+  uiPending.clear(); modeControl.uiGone();
 };
 audio = startAudio(onAudioLine);
 audio.onStart = () => { visOn = null; setTimeout(updateVis, 3000); };

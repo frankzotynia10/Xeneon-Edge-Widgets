@@ -1,7 +1,8 @@
 # Teams meeting bridge via Windows UI Automation (the accessibility API screen readers use).
 # Used because Teams' own local "third-party app API" isn't available on this PC.
 # Reads the meeting window's buttons (stable ids like microphone-button / hangup-button) and
-# invokes them directly - no keystrokes, no focus stealing.
+# invokes them directly: it sends no keystrokes and asks for no focus. (Whether Teams then brings its
+# window to the front is up to Teams: a test page in Edge does.)
 #
 # stdout: {"type":"meeting", inMeeting, title, isMuted, isVideoOn, isHandRaised, isSharing, can...}
 #         {"type":"log", msg}

@@ -8,7 +8,7 @@ Meeting controls for Microsoft Teams (the new Teams app) on the Edge. You don't 
 
 1. **UI Automation** (the Teams bridge). This is what your PC uses.
    - **Reading:** it finds the Teams meeting window and reads its buttons: `microphone-button`, `video-button`, `raisehands-button`, `share-button`, `chat-button`, `hangup-button`. For example, "Unmute mic" means you're muted.
-   - **Pressing:** it presses those buttons directly, without keystrokes or stealing focus.
+   - **Pressing:** it presses those buttons directly. It sends no keystrokes and doesn't ask for the focus. Whether Teams brings its meeting window to the front when a button is pressed this way hasn't been checked: a test page in Edge, which shows pages with the same engine as Teams, does.
    - **Meeting name:** it shows the meeting's name from the window title.
    - **Limits:** Background blur isn't a button in Teams, so it's hidden in this mode.
    - **What runs it:** `edge-native.exe` (`edge-native teams`), a small native program, or the PowerShell script `helper/teams-uia.ps1` where the exe isn't there. See [The Teams bridge](#the-teams-bridge).

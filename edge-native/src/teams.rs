@@ -1,7 +1,9 @@
 // edge-native teams [--process <name>]
 // The Teams meeting bridge: reads the buttons of the Microsoft Teams meeting window through UI Automation (the
 // accessibility API that screen readers use) and presses them, like teams-edge/helper/teams-uia.ps1. It sends no
-// keystrokes and leaves the focus where it is. Started and kept running by teams-edge/helper/index.js.
+// keystrokes and asks for no focus. What a program does with its window when one of its buttons is pressed this way is
+// its own doing: Edge, which stands in for Teams in the tests, brings it to the front, for the script as well. What
+// Teams does is not known here. Started and kept running by teams-edge/helper/index.js.
 // --process is for the tests: the name of the process whose windows are looked at, "ms-teams" by default.
 // stdin:  mute | video | hand | chat | share | leave | react <like|love|applause|wow|laugh>
 // stdout: {"type":"meeting","inMeeting":true,"title":...,"isMuted":...,...,"raw":{...}}   when it is not the last one said

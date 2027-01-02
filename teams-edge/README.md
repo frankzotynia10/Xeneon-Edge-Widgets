@@ -6,11 +6,12 @@ Meeting controls for Microsoft Teams (the new Teams app) on the Edge. You don't 
 
 `helper/` serves the widget on `ws://localhost:6793` and runs inside the combined Edge helper (`../edge-helper`). It gets meeting state in one of two ways:
 
-1. **UI Automation** (`teams-uia.ps1`). This is what your PC uses.
+1. **UI Automation** (the Teams bridge). This is what your PC uses.
    - **Reading:** it finds the Teams meeting window and reads its buttons: `microphone-button`, `video-button`, `raisehands-button`, `share-button`, `chat-button`, `hangup-button`. For example, "Unmute mic" means you're muted.
    - **Pressing:** it presses those buttons directly, without keystrokes or stealing focus.
    - **Meeting name:** it shows the meeting's name from the window title.
    - **Limits:** Background blur isn't a button in Teams, so it's hidden in this mode.
+   - **What runs it:** `edge-native.exe` (`edge-native teams`), a small native program, or the PowerShell script `helper/teams-uia.ps1` where the exe isn't there. See [The Teams bridge](#the-teams-bridge).
 2. **Teams' third-party app API** (`ws://127.0.0.1:8124`). It's used automatically if Teams ever offers it. On this PC, Teams never opens it, and the **Manage API** setting doesn't show up.
 
 `widget/` is the iCUE widget.
@@ -52,10 +53,17 @@ The agenda column shows today's meetings, a countdown to the next one, and a **J
 - **Your sign-in:** the refresh token is stored in `helper/graph-accounts.json`, so keep that file private. To sign out an account, delete it from that file, or delete the whole file.
 - **Logs:** `helper.log` shows sign-in and refresh problems (`Graph …` lines).
 
+## The Teams bridge
+The Teams bridge is the process that reads the meeting window and presses its buttons. It's `edge-native.exe` (source in `../edge-native`), or the PowerShell script `helper/teams-uia.ps1`. Both do the same and the widget can't tell them apart. The exe takes about 3 MB of memory where PowerShell took 75 to 140, and a press reaches Teams right away instead of up to half a second later. `helper/helper.log` says which one runs: `Started Teams bridge (pid ...) via edge-native` or `via powershell`.
+- The installed Edge Dashboard ships the exe. A git checkout without it uses `helper/teams-uia.ps1` automatically; to get the exe there too, run `cargo build --release` in `edge-native/` (needs [Rust](https://rustup.rs)).
+- If the exe won't start, or stops within 10 seconds three times in a row, the helper switches to the script by itself and says so in the log. It tries the exe again the next time the helper starts.
+- To force the script, put `{ "native": false }` in `helper/config.json` (the file is optional; create it if it isn't there) and restart the helper.
+
 ## First-time pairing
 Only needed if Teams' API is ever available: press a button during a meeting and click **Allow** in Teams. The UI Automation mode needs no pairing.
 
 ## Troubleshooting
 - Look at `helper\helper.log`.
-- **Nothing happens in a meeting:** the log shows `Meeting window found: …` once a meeting window is open, and `Action (uia): …` when a button is pressed.
+- **Nothing happens in a meeting:** the log shows `Meeting window found: …` once a meeting window is open, and `Action (uia): …` when a button is pressed. A meeting that starts in a Teams window that was already open can take up to 30 seconds to be found.
+- **The Teams bridge keeps restarting:** the log shows `Teams bridge exited (code …), restarting in 3s`. Set `"native": false` (see [The Teams bridge](#the-teams-bridge)) to run the script instead.
 - **The widget doesn't react after a Teams update:** Teams may have renamed its buttons. The log line `uia: no '…' button` says which one.

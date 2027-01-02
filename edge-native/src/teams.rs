@@ -36,6 +36,9 @@
 //   - a window that was searched and is closed is forgotten after 30 seconds. The script keeps every one it ever
 //     searched
 //   - a meeting that differs from the last one said only in upper and lower case is said too
+//   - the name of the meeting is said as it is in the window's title. The script is handed the title without the
+//     first "&" in it by .NET's UI Automation, as was seen with a window of Edge: to the script "Q&A session" is
+//     "QA session", "R&D & Sales" is "RD & Sales" and "A && B" is "A & B"
 //   - the words of a line, the names of the reactions and the titles of searched windows are compared one character at
 //     a time, upper and lower case alike. The script compares them by the rules of the PC's language, which take no
 //     notice of characters that don't show (a soft hyphen in "Li-ke")
@@ -1655,19 +1658,30 @@ mod tests {
 
     #[test]
     fn a_meeting_is_said_as_the_script_says_it() {
-        let mut said = 0;
+        let (mut said, mut with_ampersand) = (0, 0);
         for part in golden("state") {
             let [title, mic, cam, hand, share, chat, line] = &part[..] else {
                 panic!("{part:?}");
             };
-            assert_eq!(
-                &meeting_line(title, &seen(mic, cam, hand, share, chat)),
-                line,
-                "{part:?}"
-            );
+            let ours = meeting_line(title, &seen(mic, cam, hand, share, chat));
+            if title.contains('&') {
+                // The script is handed the window's title without its first "&", and says that one. Here the title
+                // is said as it is: a_title_is_said_with_its_ampersands.
+                let without = title.replacen('&', "", 1);
+                assert_eq!(
+                    &meeting_line(&without, &seen(mic, cam, hand, share, chat)),
+                    line,
+                    "{part:?}"
+                );
+                assert_ne!(&ours, line, "{part:?}");
+                with_ampersand += 1;
+            } else {
+                assert_eq!(&ours, line, "{part:?}");
+            }
             said += 1;
         }
         assert!(said > 140, "{said}");
+        assert_eq!(with_ampersand, 5);
     }
 
     #[test]
@@ -1952,6 +1966,26 @@ mod tests {
                 &with(LOUD_TITLE, "Unmute mic (Ctrl+Shift+M)"),
             ]
         );
+    }
+
+    #[test]
+    fn a_title_is_said_with_its_ampersands() {
+        // .NET's UI Automation hands the script a window's title without the first "&" in it: to the script these
+        // meetings are "QA session", "RD & Sales", "A & B" and "Start".
+        for (title, said) in [
+            ("Q&A session | Microsoft Teams", "Q\\u0026A session"),
+            ("R&D & Sales | Microsoft Teams", "R\\u0026D \\u0026 Sales"),
+            ("A && B | Microsoft Teams", "A \\u0026\\u0026 B"),
+            ("&Start | Microsoft Teams", "\\u0026Start"),
+        ] {
+            let mut play = meeting(title, MIC, CAM, HAND, SHARE, CHAT);
+            play.step("begin");
+            let line = &play.step("pass")[2];
+            assert!(
+                line.contains(&format!("\"title\":\"{said}\",")),
+                "{title}: {line}"
+            );
+        }
     }
 
     #[test]

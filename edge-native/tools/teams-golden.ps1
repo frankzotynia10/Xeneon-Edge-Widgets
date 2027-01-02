@@ -10,6 +10,8 @@
 # searches and what it presses is written down. The Rust tests give the same to edge-native and expect the same.
 # The made-up elements fail the way Teams' own were seen to: one that is gone answers nothing when it is read (PowerShell
 # then reads an empty text, and no error), and has no pattern to press it with.
+# A window's name comes without the first "&" of its title ("Q&A" is "QA"): that is how .NET's UI Automation was
+# seen to hand the script the title of a window of Edge, which shows its pages with the engine of Teams.
 # No window is looked at, nothing is pressed, and nothing of this PC is read.
 # Run it with Windows PowerShell 5.1 (powershell.exe), which is what the helper runs teams-uia.ps1 with:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File edge-native\tools\teams-golden.ps1
@@ -156,7 +158,7 @@ public class FakeInfo {
   readonly FakeElement e;
   public FakeInfo(FakeElement e) { this.e = e; }
   void Alive() { if (e.Win != null ? e.Win.Gone : e.El.Gone) throw new ElementNotAvailableException(); }
-  public string Name { get { Alive(); return e.Win != null ? e.Win.Title : e.El.Name; } }
+  public string Name { get { Alive(); if (e.Win == null) return e.El.Name; int at = e.Win.Title.IndexOf('&'); return at < 0 ? e.Win.Title : e.Win.Title.Remove(at, 1); } }
   public bool IsEnabled { get { Alive(); return e.Win != null || e.El.Enabled; } }
   public int ProcessId { get { Alive(); return e.Win != null ? e.Win.Pid : e.El.Window.Pid; } }
   public int NativeWindowHandle { get { Alive(); return e.Win != null ? e.Win.Hwnd : 0; } }
@@ -412,6 +414,7 @@ $titles = @(
   'A | B | Microsoft Teams', 'A || Microsoft Teams', 'A | | Microsoft Teams', 'A - Microsoft Teams', 'A | Microsoft  Teams', 'A | MicrosoftTeams', 'A | Microsoft Teams.', 'A | Microsoft Teams (2)',
   'A | Microsoft Teams\u000a', 'A | Microsoft Teams\u000a\u000a', 'A | Microsoft Teams\u000d\u000a', 'A\u000a| Microsoft Teams', 'A\u0009|\u0009Microsoft Teams\u0009', 'A | Microsoft\u00a0Teams', 'A | Microsoft\u0009Teams',
   'A | M\u0131crosoft Teams', 'A | M\u0130crosoft Teams', 'A | Micro\u017foft Teams', 'A | Microsoft Team\u017f', 'A | Microsoft Teams\u200b', 'A \uff5c Microsoft Teams',
+  'Q&A session | Microsoft Teams', 'R&D & Sales | Microsoft Teams', 'A && B | Microsoft Teams', '&Start | Microsoft Teams',
   '', ' ', '|', 'Meeting with "quotes" \\ <tags> & ''more'' | Microsoft Teams', 'R\u00e9union \u65e5\u672c\u8a9e \ud83c\udfb5 | Microsoft Teams', '  Spaces around   | Microsoft Teams'
 )
 # And what counts as the white space around the "|", one character at a time.

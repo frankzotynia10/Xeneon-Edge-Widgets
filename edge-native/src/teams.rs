@@ -21,7 +21,8 @@
 //
 // Unlike the script:
 //   - a line is handled when it arrives and the meeting is read right after, not at the next pass up to 400 ms later.
-//     Only the very first look at the windows comes before the first line
+//     Only the very first look at the windows comes before the first line, and before the end of stdin: started with
+//     stdin closed, it says what that look found, where the script says only that it started
 //   - the windows come from Windows' own list (the visible ones that are not cloaked), and only Teams' are asked for
 //     anything. The script has UI Automation ask every window of every app, with every look
 //   - the seven buttons are found in one search of the window, not seven, and the choices of the reactions menu in one
@@ -53,6 +54,10 @@
 //     time fails and says so ("The operation has timed out."). A window that has a hang-up button, but gives no answer
 //     in time when it is first searched for its seven buttons, is no meeting yet: "not in a meeting" is said, and it
 //     is searched again two seconds after that search gave up, not with the next pass
+//   - when Teams ends in the middle of a reaction, it says at once that the command failed: `command 'react like'
+//     failed: Catastrophic failure (0x8000FFFF)` with Edge in the place of Teams. The script looks for the reaction
+//     for its 2.5 seconds, and then says `reaction 'Like' not found in the reactions menu` and that it couldn't press
+//     'react'
 //   - the time between looks is counted by a clock that a change of the PC's time does not move
 //   - its memory is weighed every 30 seconds as in the script, but nothing is collected (there is no collector), and
 //     it ends itself to be started again at 100 MB without a meeting or 300 MB with one, not at 400 and 1500. It

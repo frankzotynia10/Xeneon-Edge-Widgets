@@ -10,6 +10,8 @@
 # searches and what it presses is written down. The Rust tests give the same to edge-native and expect the same.
 # The made-up elements fail the way Teams' own were seen to: one that is gone answers nothing when it is read (PowerShell
 # then reads an empty text, and no error), and has no pattern to press it with.
+# One that can be expanded is open after it was expanded and closed after it was collapsed, as a page in Edge was seen to
+# be once it had changed its aria-expanded. Teams' own Share, Chat and React buttons can only be pressed that way.
 # A window's name comes without the first "&" of its title ("Q&A" is "QA"): that is how .NET's UI Automation was
 # seen to hand the script the title of a window of Edge, which shows its pages with the engine of Teams.
 # No window is looked at, nothing is pressed, and nothing of this PC is read.
@@ -38,7 +40,7 @@ using System.Windows.Automation;
 
 public static class World {
   public class Win { public int Hwnd, Pid; public string Title; public bool Gone; public FakeElement Element; }
-  public class El { public int Id; public Win Window; public string Kind, Aid, Name; public bool Enabled, Invoke, Toggle, Hidden, Gone, Fails; public FakeElement Element; }
+  public class El { public int Id; public Win Window; public string Kind, Aid, Name, Open = ""; public bool Enabled, Invoke, Toggle, Hidden, Gone, Fails; public FakeElement Element; }
   public class Me { public long PrivateMemorySize64 = 100L << 20; public void Refresh() { } }
 
   public static long Clock;
@@ -101,7 +103,7 @@ public static class World {
         Must(!Elements.Exists(delegate (El x) { return x.Id == N(f[1]); }), "element " + f[1] + " twice");
         Must(f[3] == "button" || f[3] == "menuitem" || f[3] == "text", "no such kind: " + f[3]);
         El e = new El(); e.Id = N(f[1]); e.Window = W(f[2]); e.Kind = f[3]; e.Aid = f[4] == "-" ? "" : f[4];
-        foreach (char c in f[5]) Must("eith-".IndexOf(c) >= 0, "no such flag: " + c);
+        foreach (char c in f[5]) { Must("eithcxpl-".IndexOf(c) >= 0, "no such flag: " + c); if ("cxpl".IndexOf(c) >= 0) { Must(e.Open == "", "open in two ways: " + f[5]); e.Open = c.ToString(); } }
         e.Enabled = f[5].Contains("e"); e.Invoke = f[5].Contains("i"); e.Toggle = f[5].Contains("t"); e.Hidden = f[5].Contains("h"); e.Name = f[6];
         e.Element = new FakeElement(); e.Element.El = e; Elements.Add(e); break;
       }
@@ -109,6 +111,7 @@ public static class World {
       case "flip": { El e = E(f[1]); e.Name = e.Name == f[2] ? f[3] : f[2]; break; }
       case "enabled": E(f[1]).Enabled = f[2] == "1"; break;
       case "fails": E(f[1]).Fails = f[2] == "1"; break;
+      case "open": Must(f[2].Length == 1 && "cxpl".IndexOf(f[2]) >= 0, "no such way to be open: " + f[2]); E(f[1]).Open = f[2]; break;
       case "shown": for (int i = 2; i < f.Length; i++) { El e = E(f[i]); e.Hidden = f[1] == "x" ? !e.Hidden : f[1] == "0"; } break;
       case "gone": for (int i = 1; i < f.Length; i++) E(f[i]).Gone = true; break;
       case "on": {
@@ -123,6 +126,7 @@ public static class World {
 
   public static void Pressed(El e, string how) {
     Did.Add("press\t" + e.Id + "\t" + how);
+    if (how == "expand") e.Open = "x"; else if (how == "collapse") e.Open = "c";
     List<KeyValuePair<long, string>> rules;
     if (!Rules.TryGetValue(e.Id, out rules)) return;
     foreach (KeyValuePair<long, string> rule in rules.ToArray()) { if (rule.Key == 0) Do(rule.Value); else Due.Add(new KeyValuePair<long, string>(Clock + rule.Key, rule.Value)); }
@@ -158,6 +162,7 @@ public class FakeInfo {
   readonly FakeElement e;
   public FakeInfo(FakeElement e) { this.e = e; }
   void Alive() { if (e.Win != null ? e.Win.Gone : e.El.Gone) throw new ElementNotAvailableException(); }
+  public string AutomationId { get { Alive(); return e.Win != null ? "" : e.El.Aid; } }
   public string Name { get { Alive(); if (e.Win == null) return e.El.Name; int at = e.Win.Title.IndexOf('&'); return at < 0 ? e.Win.Title : e.Win.Title.Remove(at, 1); } }
   public bool IsEnabled { get { Alive(); return e.Win != null || e.El.Enabled; } }
   public int ProcessId { get { Alive(); return e.Win != null ? e.Win.Pid : e.El.Window.Pid; } }
@@ -172,14 +177,22 @@ public class FakeCond {
 public class FakePattern {
   readonly World.El e; readonly string how;
   public FakePattern(World.El e, string how) { this.e = e; this.how = how; }
-  void Press(string asked) {
+  void Press(string asked, string pressed) {
     World.Must(asked == how, "a pattern pressed as another one");
     if (e.Gone) throw new ElementNotAvailableException();
     if (!e.Enabled || e.Fails) throw new ElementNotEnabledException();
-    World.Pressed(e, how);
+    World.Pressed(e, pressed);
   }
-  public void Invoke() { Press("invoke"); }
-  public void Toggle() { Press("toggle"); }
+  public void Invoke() { Press("invoke", "invoke"); }
+  public void Toggle() { Press("toggle", "toggle"); }
+  // UI Automation refuses to open what is open, to close what is closed, and either for what does neither.
+  public void Expand() { if (e.Open == "x" || e.Open == "l") throw new InvalidOperationException(); Press("open", "expand"); }
+  public void Collapse() { if (e.Open == "c" || e.Open == "l") throw new InvalidOperationException(); Press("open", "collapse"); }
+  public FakePattern Current { get { World.Must(how == "open", "how far open a pattern is that does not open"); return this; } }
+  public ExpandCollapseState ExpandCollapseState { get {
+    if (e.Gone) throw new ElementNotAvailableException();
+    switch (e.Open) { case "c": return ExpandCollapseState.Collapsed; case "x": return ExpandCollapseState.Expanded; case "p": return ExpandCollapseState.PartiallyExpanded; default: return ExpandCollapseState.LeafNode; }
+  } }
 }
 
 // The desktop (neither Win nor El), a window or something in one.
@@ -219,10 +232,10 @@ public class FakeElement {
 
   public FakePattern GetCurrentPattern(object pattern) {
     pattern = World.Base(pattern);
-    World.Must(El != null && (pattern == InvokePattern.Pattern || pattern == TogglePattern.Pattern), "another pattern");
-    bool invoke = pattern == InvokePattern.Pattern;
-    if (El.Gone || !(invoke ? El.Invoke : El.Toggle)) throw new InvalidOperationException("Unsupported Pattern.");
-    return new FakePattern(El, invoke ? "invoke" : "toggle");
+    World.Must(El != null && (pattern == InvokePattern.Pattern || pattern == TogglePattern.Pattern || pattern == ExpandCollapsePattern.Pattern), "another pattern");
+    string how = pattern == InvokePattern.Pattern ? "invoke" : pattern == TogglePattern.Pattern ? "toggle" : "open";
+    if (El.Gone || !(how == "invoke" ? El.Invoke : how == "toggle" ? El.Toggle : El.Open != "")) throw new InvalidOperationException("Unsupported Pattern.");
+    return new FakePattern(El, how);
   }
 }
 
@@ -288,16 +301,20 @@ function Did { $did = [World]::Did.ToArray(); [World]::Did.Clear(); , $did }
 # The parts of a line as they are written in this harness: separated by two spaces or more, '' for an empty text.
 function Parts([string]$line) { (($line.Trim() -split '\s{2,}') | ForEach-Object { if ($_ -eq "''") { '' } else { $_ } }) -join "`t" }
 
-# A meeting as Teams shows it: the window, its seven buttons, and the reactions, which are there once "React" is pressed.
+# A meeting: the window, its seven buttons, and the reactions, which are there once "React" is pressed. Chat, React and
+# Share can only be opened and closed, as in Teams. The rest is not as Teams was last seen to be, so that more is in most
+# sessions: the microphone is a switch (in Teams it is pressed as a button), the hand is a button of the window (in Teams
+# it is in the reactions menu) and the reactions go by their names alone (in Teams they have ids). The sessions further
+# down that say so have a meeting as it was seen.
 $TEMPLATE = @(
   'procs  100'
   'window  501  100  {title}'
-  'element  11  501  button  chat-button  ei  {chat}'
+  'element  11  501  button  chat-button  ec  {chat}'
   'element  12  501  button  raisehands-button  ei  {hand}'
-  'element  13  501  button  reaction-menu-button  ei  React'
+  'element  13  501  button  reaction-menu-button  ec  React'
   'element  14  501  button  video-button  ei  {cam}'
   'element  15  501  button  microphone-button  et  {mic}'
-  'element  16  501  button  share-button  ei  {share}'
+  'element  16  501  button  share-button  ec  {share}'
   'element  17  501  button  hangup-button  ei  Leave (Ctrl+Shift+H)'
 ) | ForEach-Object { Parts $_ }
 $USUAL = @{ title = 'Weekly sync | Microsoft Teams'; chat = 'Chat'; hand = 'Raise'; cam = 'Turn camera on (Ctrl+Shift+O)'; mic = 'Mute mic (Ctrl+Shift+M)'; share = 'Share (Ctrl+Shift+E)' }
@@ -307,7 +324,8 @@ function Meeting([hashtable]$with = @{}) {
     $line
   }
 }
-# The buttons change their names when they are pressed, and the reactions come and go.
+# The buttons change their names when they are pressed, and the reactions come and go: their menu closes when one of
+# them is pressed. The window closes when the meeting is left.
 $LIVELY = @(
   'element  21  501  button  -  eih  Like'
   'element  22  501  button  -  eih  Heart'
@@ -320,12 +338,17 @@ $LIVELY = @(
   'on  14  0  flip  14  Turn camera on (Ctrl+Shift+O)  Turn camera off (Ctrl+Shift+O)'
   'on  15  0  flip  15  Mute mic (Ctrl+Shift+M)  Unmute mic (Ctrl+Shift+M)'
   'on  16  0  flip  16  Share (Ctrl+Shift+E)  Stop sharing'
-  'on  17  0  gone  11  12  13  14  15  16  17'
+  'on  17  0  close  501'
   'on  21  0  shown  0  21  22  23  24  25'
+  'on  21  0  open  13  c'
   'on  22  0  shown  0  21  22  23  24  25'
+  'on  22  0  open  13  c'
   'on  23  0  shown  0  21  22  23  24  25'
+  'on  23  0  open  13  c'
   'on  24  0  shown  0  21  22  23  24  25'
+  'on  24  0  open  13  c'
   'on  25  0  shown  0  21  22  23  24  25'
+  'on  25  0  open  13  c'
 ) | ForEach-Object { Parts $_ }
 
 # Runs the script from its start. `steps` are lines of the file: what happens on the PC, or
@@ -362,9 +385,12 @@ Say '#   front <hwnd>                       it comes to the front'
 Say '#   close <hwnd>                       it is gone, with all that is in it'
 Say '#   title <hwnd> <title>'
 Say '#   element <id> <hwnd> <button|menuitem|text> <automation id or -> <flags> <name>   something in a window, after what'
-Say '#                                      is there. Flags: e enabled, i can be invoked, t can be toggled, h not there yet'
+Say '#                                      is there. Flags: e enabled, i can be invoked, t can be toggled, h not there yet,'
+Say '#                                      and for what can be expanded and collapsed how far open it is: c collapsed,'
+Say '#                                      x expanded, p partly expanded, l a leaf, which takes neither'
 Say '#   name <id> <name>, flip <id> <name> <name>, enabled <id> <0|1>'
 Say '#   fails <id> <0|1>                   pressing it fails'
+Say '#   open <id> <c|x|p|l>                how far open it is now. Expanding it makes it x, collapsing it c'
 Say '#   shown <0|1|x> <id> ...             they are there or not (x: the other way round)'
 Say '#   gone <id> ...                      they are gone for good'
 Say '#   on <id> <ms> <what>                when it is pressed, that happens so much later'
@@ -378,7 +404,7 @@ Say '# And what the script then did:'
 Say '#   out <line>                         a line to the helper'
 Say '#   search <hwnd>                      it looked through a window for the hang-up button'
 Say '#   buttons <hwnd>                     it looked through it for all seven buttons'
-Say '#   press <id> <invoke|toggle>'
+Say '#   press <id> <invoke|toggle|expand|collapse>'
 Say '#   exit'
 Say '#'
 Say '# template <what is on the PC>         a meeting, for the lines that follow. {title} and so on are given by each'
@@ -400,7 +426,7 @@ function State([string]$title, [string]$mic, [string]$cam, [string]$hand, [strin
 }
 # Each of these is the name of every button in turn, so that it shows which words count for which.
 $texts = @(
-  'Mute mic (Ctrl+Shift+M)', 'Unmute mic (Ctrl+Shift+M)', 'Unmute', 'unmute', 'UNMUTE', 'UnMuTe mic', ' Unmute', 'Mic unmute', 'Please unmute', 'Unmut', 'Unmuted', '\u000aUnmute', 'Un mute', 'Mute'
+  'Mute mic (Ctrl+Shift+M)', 'Unmute mic (Ctrl+Shift+M)', 'Mute mic', 'Unmute mic', 'Unmute', 'unmute', 'UNMUTE', 'UnMuTe mic', ' Unmute', 'Mic unmute', 'Please unmute', 'Unmut', 'Unmuted', '\u000aUnmute', 'Un mute', 'Mute'
   'Turn camera on (Ctrl+Shift+O)', 'Turn camera off (Ctrl+Shift+O)', 'Turn camera off', 'TURN CAMERA OFF', 'turn  camera off', 'Stop video', 'stop VIDEO now', 'Camera off', 'Camera off ', 'camera OFF', 'Camera off\u000a', 'Camera off\u000a\u000a', 'Camera off\u000d\u000a', 'Camera off\u000d', 'Camera offline', 'Turn camera on', 'Camera', 'Start video', 'Stop vid', 'stop v\u0130deo', 'stop v\u0131deo', 'STOP V\u0130DEO'
   'Raise', 'Lower hand', 'lower', 'LOWER YOUR HAND', 'Raise your hand', 'Flower', 'Low', 'L\u00f6wer', 'lo\u00adwer', '\u212aower', 'Lower\u0000'
   'Share (Ctrl+Shift+E)', 'Stop sharing', 'STOP', 'stop', 'Unstoppable', 'St op', 'Share', '\u017ftop', 'Non-stop'
@@ -432,15 +458,14 @@ function Reaction([string]$word, [string]$kind, [string]$name) {
   Say "reaction`t$word`t$kind`t$name`t$([int]$pressed.it)"
 }
 $words = 'like', 'love', 'applause', 'wow', 'laugh'
-$wanted = @{ like = 'Like'; love = 'Heart'; applause = 'Applause'; wow = 'Surprised'; laugh = 'Laugh' }
-foreach ($word in $words) {
-  $want = $wanted[$word]
+$wanted = @{ like = @('Like'); love = 'Love', 'Heart'; applause = @('Applause'); wow = @('Surprised'); laugh = @('Laugh') }
+foreach ($word in $words) { foreach ($want in $wanted[$word]) {
   foreach ($name in @(
       $want, $want.ToUpper(), $want.ToLower(), " $want", "$want ", "$want reaction", "$want reactions", "$want reaction, 3 people", "$want reaction, 12 people reacted", "$($want.ToUpper()) REACTION",
       "$want  reaction", "${want}reaction", "Send $want", "Dis$($want.ToLower())", "React with $want", "A button that ends in $want", "A button that ends with $want", "$want!", "$want (1)", "${want}s", '', 'React', "$want\u000a"
     )) { Reaction $word 'button' $name }
   foreach ($name in $want, "$want reaction", "Send a $want", "Not it") { Reaction $word 'menuitem' $name }
-}
+} }
 foreach ($pair in @('like', 'Heart'), @('love', 'Love'), @('love', 'Heart'), @('wow', 'Wow'), @('wow', 'Surprised'), @('laugh', 'Laughing'), @('LIKE', 'Like'), @('Wow', 'surprised'), @('heart', 'Heart'), @('surprised', 'Surprised'), @('like!', 'Like'),
     @('like', 'L\u0130KE'), @('like', 'l\u0131ke'), @('like', 'Li\u212ae'), @('like', 'LI\u212aE'), @('like', 'Li\u00adke'), @('like', 'Dis-li\u212ae'), @('like', 'li\u212ae reaction'), @('applause', 'APPLAU\u017fE'), @('like', 'Like\u200b'), @('like', 'Like\u0000'), @('applause', 'Applause \ud83d\udc4f reaction'), @('applause', '\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f Applause'),
     @('applause', '\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4f\ud83d\udc4fApplause')) {
@@ -568,8 +593,6 @@ Session 'a-meeting-starts-and-ends' @'
   pass
   pass
   tick  30000
-  pass
-  close  501
   pass
   pass
 '@
@@ -777,6 +800,7 @@ Session 'a-reaction-that-comes-late-or-never' @'
   element  21  501  button  -  eih  Like
   element  22  501  button  -  eih  Heart
   on  13  2300  shown  1  21
+  on  21  0  open  13  c
   pass
   line  react like
   pass
@@ -817,16 +841,26 @@ Session 'a-reaction-among-other-buttons' @'
   pass
 '@
 
+# A reaction is pressed like a button of the meeting: Invoke, else Toggle, else it is opened or closed.
 Session 'a-reaction-that-can-not-be-pressed' @'
   meeting
   element  31  501  button  -  e  Like
-  element  32  501  button  -  et  Like
+  element  32  501  button  -  el  Like
   element  33  501  menuitem  -  i  Like
   element  34  501  text  -  ei  Like
+  element  35  501  menuitem  -  c  Like
+  pass
+  line  react like
+  pass
+  enabled  35  1
+  line  react like
   pass
   line  react like
   pass
   enabled  33  1
+  line  react like
+  pass
+  element  36  501  button  -  etx  Like
   line  react like
   pass
   pass
@@ -867,7 +901,7 @@ Session 'the-window-closes-in-the-middle-of-a-reaction' @'
   pass
 '@
 
-# Invoke where there is such a pattern, else Toggle, and what it says when neither works.
+# Invoke where there is such a pattern, else Toggle, else ExpandCollapse, and what it says when none works.
 Session 'buttons-that-take-no-press' @'
   meeting
   lively
@@ -912,6 +946,60 @@ Session 'buttons-with-other-patterns' @'
   line  mute
   pass
   line  share
+  pass
+  pass
+'@
+
+# A button that takes neither Invoke nor Toggle is opened when it is closed or partly open, and closed when it is open.
+# A leaf can be neither. Invoke comes first and Toggle second where a button takes more than one.
+Session 'buttons-that-open-and-close' @'
+  procs  100
+  window  501  100  Call | Microsoft Teams
+  element  11  501  button  chat-button  ec  Chat
+  element  12  501  button  raisehands-button  el  Raise
+  element  13  501  button  reaction-menu-button  ep  React
+  element  14  501  button  video-button  eic  Turn camera on
+  element  15  501  button  microphone-button  etc  Mute
+  element  16  501  button  share-button  ex  Share
+  element  17  501  button  hangup-button  eitx  Leave
+  pass
+  line  chat
+  pass
+  line  chat
+  pass
+  line  chat
+  line  share
+  pass
+  line  share
+  pass
+  line  hand
+  pass
+  line  react like
+  pass
+  line  video
+  line  mute
+  pass
+  open  11  p
+  line  chat
+  pass
+  open  11  l
+  line  chat
+  pass
+  open  11  x
+  enabled  11  0
+  line  chat
+  pass
+  enabled  11  1
+  fails  11  1
+  line  chat
+  pass
+  fails  11  0
+  line  chat
+  pass
+  gone  11
+  line  chat
+  pass
+  line  leave
   pass
   pass
 '@
@@ -970,6 +1058,8 @@ Session 'buttons-with-the-same-id-and-ids-in-other-letters' @'
 Session 'commands-without-a-meeting' @'
   pass
   line  mute
+  pass
+  line  hand
   pass
   line  react like
   pass
@@ -1080,6 +1170,127 @@ Session 'the-pipe-closes-at-once' @'
   pass
 '@
 
+# ----- a meeting as Teams was seen to have it -----
+
+# The reactions have ids: one with the id is the reaction, whatever its name, and while nothing has the id the names
+# count as before. In these the buttons of the meeting stay while the menu is open.
+Session 'reactions-by-their-ids' @'
+  meeting
+  element  20  501  button  -  eih  Like
+  element  21  501  button  like-button  eih  Thumbs up
+  element  22  501  menuitem  heart-button  eih  Love
+  element  23  501  button  heart-button  ih  Heart
+  element  24  501  button  -  eih  Applause
+  element  25  501  button  Like-Button  eih  Surprised
+  on  13  100  shown  x  20  21  22  23  24  25
+  on  20  0  shown  0  20  21  22  23  24  25
+  on  20  0  open  13  c
+  on  21  0  shown  0  20  21  22  23  24  25
+  on  21  0  open  13  c
+  on  22  0  shown  0  20  21  22  23  24  25
+  on  22  0  open  13  c
+  on  24  0  shown  0  20  21  22  23  24  25
+  on  24  0  open  13  c
+  on  25  0  shown  0  20  21  22  23  24  25
+  on  25  0  open  13  c
+  pass
+  line  react like
+  pass
+  line  react love
+  pass
+  line  react applause
+  pass
+  line  react wow
+  pass
+  enabled  21  0
+  line  react like
+  pass
+  gone  21
+  line  react like
+  pass
+  pass
+'@
+
+# The hand is in the reactions menu: "hand" opens the menu and presses it there. Here the menu closes after that.
+Session 'the-hand-is-in-the-reactions-menu' @'
+  procs  100
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  11  501  button  chat-button  ec  Chat
+  element  13  501  button  reaction-menu-button  ec  React
+  element  14  501  button  video-button  ei  Turn camera on
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  16  501  button  share-button  ec  Share
+  element  17  501  button  hangup-button  ei  Leave
+  element  21  501  button  like-button  eih  Like
+  element  26  501  button  raisehands-button  eih  Raise
+  on  13  800  shown  x  21  26
+  on  26  0  flip  26  Raise  Lower
+  on  26  0  shown  0  21  26
+  on  26  0  open  13  c
+  pass
+  line  hand
+  pass
+  pass
+  line  hand
+  pass
+  pass
+'@
+
+Session 'a-hand-that-is-not-in-the-menu-either' @'
+  procs  100
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  13  501  button  reaction-menu-button  ec  React
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  17  501  button  hangup-button  ei  Leave
+  element  21  501  button  like-button  eih  Like
+  element  26  501  button  Raisehands-Button  eih  Raise
+  on  13  800  shown  x  21  26
+  pass
+  line  hand
+  pass
+  pass
+  enabled  13  0
+  pass
+  line  hand
+  pass
+  gone  13
+  line  hand
+  pass
+  pass
+'@
+
+# While the screen is shared the hang-up button can only be opened and closed, and two more windows of Teams are there:
+# an empty one, and a bar that has a share button of its own but no hang-up button, and so is no meeting.
+Session 'sharing-the-screen' @'
+  procs  100
+  window  503  100  ''
+  window  502  100  Sharing control bar | Microsoft Teams
+  element  91  502  button  share-button  ec  Stop sharing
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  11  501  button  chat-button  ec  Chat
+  element  13  501  button  reaction-menu-button  ec  React
+  element  14  501  button  video-button  ei  Turn camera on
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  16  501  button  share-button  ec  Stop sharing
+  element  17  501  button  hangup-button  ec  Leave
+  on  16  0  flip  16  Stop sharing  Share
+  on  17  0  close  501
+  pass
+  pass
+  line  share
+  pass
+  line  share
+  pass
+  line  leave
+  pass
+  line  share
+  pass
+  tick  30000
+  line  share
+  pass
+  pass
+'@
+
 # ----- in these edge-native does better on purpose: its tests say how (NOT_AS_THE_SCRIPT in src/teams.rs) -----
 
 # The window is gone: the script goes on with an empty title and no buttons until its next look at the windows.
@@ -1103,12 +1314,12 @@ Session 'the-buttons-are-made-anew' @'
   pass
   pass
   gone  11  12  13  14  15  16  17
-  element  111  501  button  chat-button  ei  Chat
+  element  111  501  button  chat-button  ec  Chat
   element  112  501  button  raisehands-button  ei  Raise
-  element  113  501  button  reaction-menu-button  ei  React
+  element  113  501  button  reaction-menu-button  ec  React
   element  114  501  button  video-button  ei  Turn camera off (Ctrl+Shift+O)
   element  115  501  button  microphone-button  et  Unmute mic (Ctrl+Shift+M)
-  element  116  501  button  share-button  ei  Share (Ctrl+Shift+E)
+  element  116  501  button  share-button  ec  Share (Ctrl+Shift+E)
   element  117  501  button  hangup-button  ei  Leave (Ctrl+Shift+H)
   pass
   pass
@@ -1127,14 +1338,14 @@ Session 'one-button-is-gone' @'
   meeting
   lively
   pass
-  gone  12
+  gone  14
   pass
   pass
   pass
   pass
   pass
   pass
-  line  hand
+  line  video
   pass
   pass
 '@
@@ -1184,6 +1395,66 @@ Session 'words-with-letters-that-do-not-show' @'
   line  react li\u00adke
   pass
   line  REACT\u00ad LIKE\ufeff
+  pass
+  pass
+'@
+
+# A meeting as Teams was seen to have it: while the reactions menu or the share tray is open, the window has nothing
+# but what is in those. The script says "not in a meeting" then, and searches the window again 30 seconds later.
+Session 'the-buttons-leave-while-a-menu-is-open' @'
+  procs  100
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  11  501  button  chat-button  ec  Chat
+  element  13  501  button  reaction-menu-button  ec  React
+  element  18  501  button  callingButtons-showMoreBtn  ec  More
+  element  14  501  button  video-button  ei  Turn camera on
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  16  501  button  share-button  ec  Share
+  element  17  501  button  hangup-button  ei  Leave
+  element  19  501  button  hangup-button-more-options  ec  More options
+  element  21  501  button  like-button  eih  Like
+  element  22  501  button  heart-button  eih  Love
+  element  26  501  button  raisehands-button  eih  Raise
+  element  31  501  button  -  eih  Screen
+  on  13  800  shown  0  11  13  18  14  15  16  17  19
+  on  13  800  shown  1  21  22  26
+  on  21  0  shown  0  21  22  26
+  on  21  0  open  13  c
+  on  21  600  shown  1  11  13  18  14  15  16  17  19
+  on  22  0  shown  0  21  22  26
+  on  22  0  open  13  c
+  on  22  600  shown  1  11  13  18  14  15  16  17  19
+  on  26  0  flip  26  Raise  Lower
+  on  26  0  shown  0  21  22  26
+  on  26  0  open  13  c
+  on  26  600  shown  1  11  13  18  14  15  16  17  19
+  on  16  800  shown  0  11  13  18  14  15  16  17  19
+  on  16  800  shown  1  31
+  pass
+  line  react love
+  pass
+  pass
+  pass
+  pass
+  line  hand
+  pass
+  pass
+  pass
+  pass
+  line  share
+  pass
+  pass
+  pass
+  line  mute
+  pass
+  shown  0  31
+  shown  1  11  13  18  14  15  16  17  19
+  open  16  c
+  pass
+  pass
+  tick  30000
+  pass
+  line  mute
   pass
   pass
 '@

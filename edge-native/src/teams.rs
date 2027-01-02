@@ -14,12 +14,43 @@
 //   main    the thread that calls run(). It makes every call to UI Automation.
 //   stdin   hands over the lines, and ends the process when stdin closes, also when the main thread is stuck
 //
-// The timing is the script's. The buttons it has are read every 400 ms. The windows are looked through for the meeting
-// every 2 seconds, with every pass while there is no meeting, and right after a line from the helper. A window without
-// a hang-up button is searched again only when it is new, when its title changed, or 30 seconds later: a search goes
-// through everything in the window.
+// The timing is the script's, but for how long a window without a meeting is left alone (below). The buttons it has
+// are read every 400 ms. The windows are looked through for the meeting every 2 seconds, with every pass while there is
+// no meeting, and right after a line from the helper. A window without a hang-up button is searched again only when
+// it is new, when its title changed, or some time later: a search goes through everything in the window.
+//
+// A button is pressed the first way it takes: as a button (Invoke), as a switch (Toggle), or by opening and closing it
+// (ExpandCollapse: opened when it is closed or partly open, closed when it is open). The script does the same.
+//
+// What was seen in Teams, and is why some of this is as it is:
+//   - Share, Chat and React take only ExpandCollapse, and so does Leave while the screen is shared. The microphone,
+//     the camera and, otherwise, Leave take Invoke
+//   - the reactions are buttons with ids (like-button, heart-button, applause-button, laugh-button,
+//     surprised-button); the one for "love" is named "Love". They are found by their ids, and by their names only
+//     while nothing in the window has the id
+//   - the button for the hand (raisehands-button) is inside the reactions menu, and only in the window while that
+//     menu is open. So "hand" presses the button when it is in the window, and else opens the reactions menu and
+//     presses it there. Nothing else in the window shows whether the hand is up: see "the hand" below
+//   - while the reactions menu or the share tray is open, the window has none of the seven buttons: only what is in
+//     the menu or the tray
+//   - while the screen is shared, Teams has more windows. One of them has a share button of its own. Only a window
+//     with a hang-up button is the meeting, and only the meeting's buttons are pressed
 //
 // Unlike the script:
+//   - a window without a hang-up button is searched again after 50 times as long as its last search took, but not
+//     before 3 seconds have passed and not after 30. The script, whose search is the slow one, waits 30 seconds. The
+//     screen before a meeting is joined is such a window, so a meeting shows a few seconds after it is joined, where
+//     it can take 30 with the script
+//   - a window that was the meeting and has no hang-up button any more stays the meeting for up to 60 seconds, while
+//     its title is the same: the reactions menu or the share tray is open in it. Nothing is said of it in that
+//     time, so that the last thing said stands, and its buttons are looked for with every pass. A press of a
+//     button that is not there fails, and says so. When the buttons are back it goes on as before. When the window
+//     is gone, its title changed or the 60 seconds are over, there is no meeting, and the window is one without a
+//     hang-up button like any other. The script says "not in a meeting" as soon as the hang-up button is not found,
+//     and searches the window again 30 seconds later
+//   - what was last known of the hand is kept for as long as the meeting lasts: the name of its button whenever that
+//     is in the window, and the other way round after each press of it by the bridge. The script says the hand is
+//     down whenever the button is not in the window
 //   - a line is handled when it arrives and the meeting is read right after, not at the next pass up to 400 ms later.
 //     Only the very first look at the windows comes before the first line, and before the end of stdin: started with
 //     stdin closed, it says what that look found, where the script says only that it started
@@ -36,8 +67,8 @@
 //   - a window that can't be read or searched is passed over, and the meeting's own is kept as it is. In the script
 //     the failed call ends the look at the windows: it says "not in a meeting" for that pass, whatever the other
 //     windows hold
-//   - a window that was searched and is closed is forgotten after 30 seconds. The script keeps every one it ever
-//     searched
+//   - a window that was searched and is closed is forgotten 30 seconds after its last search. The script keeps
+//     every one it ever searched
 //   - a meeting that differs from the last one said only in upper and lower case is said too
 //   - the name of the meeting is said as it is in the window's title. The script is handed the title without the
 //     first "&" in it by .NET's UI Automation, as was seen with a window of Edge: to the script "Q&A session" is
@@ -51,9 +82,10 @@
 //   - UI Automation gets 2 seconds to reach a window and 10 for a call. The script waits for as long as Teams hangs,
 //     and presses then. A meeting window whose buttons the bridge has and that does not answer in time is not asked
 //     for more in that pass, and is kept: nothing is said of it until it answers again or is gone, and a press in that
-//     time fails and says so ("The operation has timed out."). A window that has a hang-up button, but gives no answer
-//     in time when it is first searched for its seven buttons, is no meeting yet: "not in a meeting" is said, and it
-//     is searched again two seconds after that search gave up, not with the next pass
+//     time fails and says so ("The operation has timed out."), after the one call that got no answer: the other ways
+//     to press are not tried. A window that has a hang-up button, but gives no answer in time when it is first
+//     searched for its seven buttons, is no meeting yet: "not in a meeting" is said, and it is searched again two
+//     seconds after that search gave up, not with the next pass
 //   - when Teams ends in the middle of a reaction, it says at once that the command failed: `command 'react like'
 //     failed: Catastrophic failure (0x8000FFFF)` with Edge in the place of Teams. The script looks for the reaction
 //     for its 2.5 seconds, and then says `reaction 'Like' not found in the reactions menu` and that it couldn't press
@@ -72,7 +104,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows::core::{Error, BOOL};
+use windows::core::{Error, Interface, BOOL};
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Com::{
@@ -84,12 +116,14 @@ use windows::Win32::System::ProcessStatus::{
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
-    IUIAutomationElement, IUIAutomationElementArray, IUIAutomationInvokePattern,
-    IUIAutomationTogglePattern, TreeScope_Descendants, UIA_AutomationIdPropertyId,
-    UIA_ButtonControlTypeId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
+    CUIAutomation8, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
+    ExpandCollapseState_PartiallyExpanded, IUIAutomation2, IUIAutomationCacheRequest,
+    IUIAutomationCondition, IUIAutomationElement, IUIAutomationElementArray,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationTogglePattern,
+    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId,
+    UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_InvokePatternId,
     UIA_IsEnabledPropertyId, UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_TogglePatternId,
-    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED, UIA_E_TIMEOUT,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED, UIA_E_TIMEOUT, UIA_PATTERN_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
@@ -107,8 +141,13 @@ const EXIT_GRACE: Duration = Duration::from_secs(5);
 const PASS_EVERY: Duration = Duration::from_millis(400);
 /// In a meeting, the windows are looked through this often.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
-/// A window without a hang-up button is searched again after this long.
-const SEARCH_AGAIN: Duration = Duration::from_secs(30);
+/// A window without a hang-up button is searched again after so many times as long as its last search took, but no
+/// sooner and no later than this. After the longest of these a window that is closed is forgotten.
+const SEARCH_AGAIN_TIMES: u32 = 50;
+const SEARCH_AGAIN_AT_LEAST: Duration = Duration::from_secs(3);
+const SEARCH_AGAIN_AT_MOST: Duration = Duration::from_secs(30);
+/// The meeting's window is kept for this long without its hang-up button.
+const KEPT_WITHOUT_BUTTONS: Duration = Duration::from_secs(60);
 /// The reactions menu is looked at this often once it was asked for, for this long.
 const MENU_LOOK_EVERY: Duration = Duration::from_millis(150);
 const MENU_WAIT: Duration = Duration::from_millis(2500);
@@ -125,6 +164,7 @@ const DEFAULT_PROCESS: &str = "ms-teams";
 const STARTED: &str = "Teams UI Automation bridge started";
 const NOT_IN_MEETING: &str = r#"{"type":"meeting","inMeeting":false}"#;
 const HANG_UP_ID: &str = "hangup-button";
+const HAND_ID: &str = "raisehands-button";
 /// .NET's words for what UI Automation says of something that is gone, is disabled, can't be pressed that way or
 /// takes too long: the script's log has them.
 const NOT_AVAILABLE: &str =
@@ -280,27 +320,37 @@ enum Key {
 const BUTTONS: [(Key, &str, &str); 7] = [
     (Key::Mute, "mute", "microphone-button"),
     (Key::Video, "video", "video-button"),
-    (Key::Hand, "hand", "raisehands-button"),
+    (Key::Hand, "hand", HAND_ID),
     (Key::React, "react", "reaction-menu-button"),
     (Key::Chat, "chat", "chat-button"),
     (Key::Share, "share", "share-button"),
     (Key::Leave, "leave", HANG_UP_ID),
 ];
 
-/// What the widget calls the reactions, and what their buttons in Teams' menu are called.
-const REACTIONS: [(&str, &str); 5] = [
-    ("like", "Like"),
-    ("love", "Heart"),
-    ("applause", "Applause"),
-    ("wow", "Surprised"),
-    ("laugh", "Laugh"),
+/// What the widget calls the reactions, the ids of their buttons in Teams' menu, and the names those go by where none
+/// has the id. The first name is Teams' own.
+const REACTIONS: [(&str, &str, &[&str]); 5] = [
+    ("like", "like-button", &["Like"]),
+    ("love", "heart-button", &["Love", "Heart"]),
+    ("applause", "applause-button", &["Applause"]),
+    ("wow", "surprised-button", &["Surprised"]),
+    ("laugh", "laugh-button", &["Laugh"]),
 ];
 
 /// A button's name and whether it is enabled. A button that is not there has no name and is not enabled.
 type Seen = [(String, bool); BUTTONS.len()];
+/// The same as it was read. None for a button that is not there, or gave no answer.
+type Glance = [Option<(String, bool)>; BUTTONS.len()];
 
-/// The line for a meeting, with the keys in the script's order.
-fn meeting_line(window_title: &str, seen: &Seen) -> String {
+/// How long a window without a hang-up button is left alone, when searching it took so long.
+fn search_again_after(took: Duration) -> Duration {
+    took.saturating_mul(SEARCH_AGAIN_TIMES)
+        .clamp(SEARCH_AGAIN_AT_LEAST, SEARCH_AGAIN_AT_MOST)
+}
+
+/// The line for a meeting, with the keys in the script's order. Whether the hand is up is not always in the name of
+/// its button: see "the hand".
+fn meeting_line(window_title: &str, seen: &Seen, hand_raised: bool) -> String {
     let name = |key: Key| seen[key as usize].0.as_str();
     let can = |key: Key| seen[key as usize].1;
     let (mic, cam, hand, share, chat) = (
@@ -315,7 +365,7 @@ fn meeting_line(window_title: &str, seen: &Seen) -> String {
     for (key, value) in [
         ("isMuted", is_muted(mic)),
         ("isVideoOn", is_video_on(cam)),
-        ("isHandRaised", is_hand_raised(hand)),
+        ("isHandRaised", hand_raised),
         ("isSharing", is_sharing(share)),
         ("hasUnreadMessages", has_unread_messages(chat)),
         ("canToggleMute", can(Key::Mute)),
@@ -358,6 +408,33 @@ enum Unread {
     Other,
 }
 
+/// How far open something is that opens and closes: UI Automation's ExpandCollapseState.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Opened {
+    Collapsed,
+    Expanded,
+    PartlyExpanded,
+    /// It is neither to be opened nor to be closed.
+    Leaf,
+}
+
+/// Presses a button or a menu item the first way it takes: as a button, as a switch, or by opening it when it is
+/// closed or partly open and closing it when it is open. Teams' Share, Chat and React take only the last.
+fn press_it<P: Pc>(pc: &mut P, button: &P::Button) -> Result<(), Failure> {
+    if let Some(pressed) = pc.invoke(button) {
+        return pressed;
+    }
+    if let Some(pressed) = pc.toggle(button) {
+        return pressed;
+    }
+    match pc.opened(button) {
+        Some(Ok(Opened::Collapsed | Opened::PartlyExpanded)) => pc.open(button, true),
+        Some(Ok(Opened::Expanded)) => pc.open(button, false),
+        Some(Ok(Opened::Leaf)) | None => Err(Failure(NO_PATTERN.into())),
+        Some(Err(why)) => Err(why),
+    }
+}
+
 /// What the bridge needs of the PC. The real one is WindowsPc; the tests have a made-up one.
 trait Pc {
     /// A button or a menu item that was found in a window.
@@ -371,19 +448,26 @@ trait Pc {
     /// The windows of Teams on the desktop, the one in front first.
     fn windows(&mut self) -> Vec<isize>;
     fn title(&mut self, window: isize) -> Result<String, Unread>;
-    /// Whether there is a hang-up button somewhere in the window: then it is a meeting.
-    fn has_hang_up(&mut self, window: isize) -> Result<bool, Failure>;
+    /// Whether there is a hang-up button somewhere in the window: then it is a meeting. And how long the search
+    /// took.
+    fn has_hang_up(&mut self, window: isize) -> Result<(bool, Duration), Failure>;
     /// Everything in the window that has the AutomationId of one of the seven buttons, with that id, in the order
     /// it is in the window.
     fn buttons(&mut self, window: isize) -> Result<Vec<(String, Self::Button)>, Failure>;
     /// A button's name and whether it is enabled, as they are now.
     fn read(&mut self, button: &Self::Button) -> Result<(String, bool), Unread>;
-    /// Presses it the way a button is pressed. None when it is not to be pressed that way.
+    /// Presses it the way a button is pressed. None when it is not to be pressed that way. Of these three, one that
+    /// got no answer in time is an error: nothing more is to be asked of a Teams that hangs.
     fn invoke(&mut self, button: &Self::Button) -> Option<Result<(), Failure>>;
-    /// Presses it the way a switch is.
-    fn toggle(&mut self, button: &Self::Button) -> Result<(), Failure>;
-    /// All buttons in the window, then all menu items, each kind in the order it is in the window, with their names.
-    fn choices(&mut self, window: isize) -> Result<Vec<(String, Self::Button)>, Failure>;
+    /// Presses it the way a switch is. None when it is none.
+    fn toggle(&mut self, button: &Self::Button) -> Option<Result<(), Failure>>;
+    /// How far open it is. None when it is nothing that opens and closes.
+    fn opened(&mut self, button: &Self::Button) -> Option<Result<Opened, Failure>>;
+    /// Opens it, or closes it.
+    fn open(&mut self, button: &Self::Button, open: bool) -> Result<(), Failure>;
+    /// All buttons in the window, then all menu items, each kind in the order it is in the window, with their
+    /// AutomationIds and their names.
+    fn choices(&mut self, window: isize) -> Result<Vec<(String, String, Self::Button)>, Failure>;
     /// The memory that is this process's own, in MB.
     fn megabytes(&mut self) -> u64;
 }
@@ -394,10 +478,20 @@ trait Pc {
 enum Read {
     /// The line for the meeting as it is.
     Line(String),
-    /// The window does not answer in time, or its buttons are just being made anew: there is nothing to say.
+    /// The window does not answer in time, its buttons are just being made anew, or it is kept without them: there is
+    /// nothing to say.
     Nothing,
-    /// The window is not there any more.
+    /// The window is not there any more, or is no meeting any more.
     Gone,
+}
+
+/// A window that was searched and had no hang-up button.
+struct Searched {
+    /// Its title then.
+    title: String,
+    at: Duration,
+    /// How long it is left alone from then on.
+    wait: Duration,
 }
 
 struct Bridge<B> {
@@ -405,13 +499,19 @@ struct Bridge<B> {
     window: Option<isize>,
     /// Its buttons, in the order of Key. None: there was none when they were looked for.
     buttons: [Option<B>; BUTTONS.len()],
+    /// The title it had when it was last read with its hang-up button. None: it never was.
+    known_as: Option<String>,
+    /// Since when its hang-up button is not to be found. None: it was, at the last search.
+    lost: Option<Duration>,
+    /// Whether the hand is up, as far as that is known: see "the hand".
+    hand_raised: bool,
     /// When the windows were last looked through. None: they are at the next pass.
     looked: Option<Duration>,
     /// The last look found a window with a hang-up button that could not be searched for its buttons: there is no
     /// meeting, and still the windows are not looked through with every pass.
     unsearched: bool,
-    /// The windows that were searched and had no hang-up button: their title then, and when.
-    searched: HashMap<isize, (String, Duration)>,
+    /// The windows that were searched and had no hang-up button.
+    searched: HashMap<isize, Searched>,
     /// The meeting as it was last said.
     last: String,
     /// When the memory was last weighed.
@@ -424,6 +524,9 @@ impl<B: Clone> Bridge<B> {
         Self {
             window: None,
             buttons: Default::default(),
+            known_as: None,
+            lost: None,
+            hand_raised: false,
             looked: None,
             unsearched: false,
             searched: HashMap::new(),
@@ -436,12 +539,29 @@ impl<B: Clone> Bridge<B> {
         pc.say(&log_line(text));
     }
 
+    /// The meeting is over: what was known of it is forgotten.
     fn leave_window(&mut self) {
         self.window = None;
         self.buttons = Default::default();
+        self.known_as = None;
+        self.lost = None;
+        self.hand_raised = false;
     }
 
-    /// The first window of Teams that has a hang-up button, the one in front first.
+    /// Whether the meeting's window, which has this title now, is kept though its hang-up button is not to be found:
+    /// for up to 60 seconds from when that was first seen, and only with the title it had as a meeting. In Teams the
+    /// window has none of its buttons while the reactions menu or the share tray is open in it. A window that was
+    /// never read as a meeting is not kept.
+    fn holds(&mut self, now: Duration, title: &str) -> bool {
+        if self.known_as.as_deref() != Some(title) {
+            return false;
+        }
+        let since = *self.lost.get_or_insert(now);
+        now.saturating_sub(since) < KEPT_WITHOUT_BUTTONS
+    }
+
+    /// The first window of Teams that has a hang-up button, the one in front first. The meeting's own counts as one
+    /// while it is kept without.
     fn find_meeting_window(
         &mut self,
         pc: &mut impl Pc<Button = B>,
@@ -449,8 +569,8 @@ impl<B: Clone> Bridge<B> {
     ) -> Option<isize> {
         let windows = pc.windows();
         // What was searched too long ago to count is only kept for the windows that are still there.
-        self.searched.retain(|window, (_, at)| {
-            now.saturating_sub(*at) < SEARCH_AGAIN || windows.contains(window)
+        self.searched.retain(|window, searched| {
+            now.saturating_sub(searched.at) < SEARCH_AGAIN_AT_MOST || windows.contains(window)
         });
         for window in windows {
             let current = self.window == Some(window);
@@ -460,20 +580,36 @@ impl<B: Clone> Bridge<B> {
                 Err(Unread::Hung) if current => return Some(window),
                 Err(_) => continue,
             };
+            // The meeting's window is without its hang-up button. Its buttons are looked for when it is read, with
+            // every pass, and that also says when it is kept no longer.
+            if current && self.lost.is_some() {
+                return Some(window);
+            }
             // Searching a window goes through everything in it, so that is only done when it is new, when its title
-            // changed, or 30 seconds after the last time.
-            if let Some((seen, at)) = self.searched.get(&window) {
-                if same_word(seen, &title) && now.saturating_sub(*at) < SEARCH_AGAIN {
+            // changed, or some time after the last search: the longer, the longer that search took.
+            if let Some(searched) = self.searched.get(&window) {
+                if same_word(&searched.title, &title)
+                    && now.saturating_sub(searched.at) < searched.wait
+                {
                     continue;
                 }
             }
             match pc.has_hang_up(window) {
-                Ok(true) => {
+                Ok((true, _)) => {
                     self.searched.remove(&window);
                     return Some(window);
                 }
-                Ok(false) => {
-                    self.searched.insert(window, (title, now));
+                Ok((false, _)) if current && self.holds(now, &title) => return Some(window),
+                Ok((false, took)) => {
+                    let wait = search_again_after(took);
+                    self.searched.insert(
+                        window,
+                        Searched {
+                            title,
+                            at: now,
+                            wait,
+                        },
+                    );
                 }
                 // It is searched again at the next look. Until then the meeting stays where it is.
                 Err(_) if current => return Some(window),
@@ -501,6 +637,9 @@ impl<B: Clone> Bridge<B> {
                 *slot = Some(button);
             }
         }
+        if self.buttons[Key::Leave as usize].is_some() {
+            self.lost = None;
+        }
         Ok(())
     }
 
@@ -511,10 +650,11 @@ impl<B: Clone> Bridge<B> {
         match self.find_meeting_window(pc, now) {
             None => self.leave_window(),
             Some(window) => {
-                if self.window != Some(window) || self.buttons[Key::Leave as usize].is_none() {
+                if self.window != Some(window) {
+                    self.leave_window();
                     self.window = Some(window);
                     if self.find_buttons(pc).is_err() {
-                        // It has a hang-up button, so it is not one of the windows that are left alone for 30 seconds.
+                        // It has a hang-up button, so it is not one of the windows that are left alone for a while.
                         // But a search that is not answered takes as long as it gets: it is searched again with the
                         // next look, two seconds from now, and not with the next pass.
                         self.leave_window();
@@ -528,24 +668,76 @@ impl<B: Clone> Bridge<B> {
 
     /// The buttons as they are now. The error is for one that is gone or does not answer in time: then the rest is not
     /// asked.
-    fn glance(&self, pc: &mut impl Pc<Button = B>) -> Result<Seen, Unread> {
-        let mut seen = Seen::default();
-        for (button, seen) in self.buttons.iter().zip(&mut seen) {
+    fn glance(&self, pc: &mut impl Pc<Button = B>) -> Result<Glance, Unread> {
+        let mut glance = Glance::default();
+        for (button, read) in self.buttons.iter().zip(&mut glance) {
             let Some(button) = button else {
                 continue;
             };
             match pc.read(button) {
-                Ok(read) => *seen = read,
+                Ok(now) => *read = Some(now),
                 // It has no name and can't be pressed, as for the script.
                 Err(Unread::Other) => {}
                 Err(why) => return Err(why),
             }
         }
-        Ok(seen)
+        Ok(glance)
     }
 
+    // ---------- the hand ----------
+    // Here, in is_hand_raised and in hand() is all that is done about the hand. In Teams as it was last seen, its
+    // button is inside the reactions menu, and only in the window while that menu is open. Nothing else in the window
+    // was seen to show whether the hand is up.
+
+    /// What is said of the buttons that were read, and of the hand. When the button for the hand is there, its name
+    /// says whether the hand is up, and that is remembered. When it is not, the hand is as it was last known to be
+    /// (down, when it never was), and can be raised or lowered when the reactions menu can be opened.
+    fn seen(&mut self, glance: Glance) -> Seen {
+        if let Some((name, _)) = &glance[Key::Hand as usize] {
+            self.hand_raised = is_hand_raised(name);
+        }
+        let in_the_window = self.buttons[Key::Hand as usize].is_some();
+        let mut seen = glance.map(Option::unwrap_or_default);
+        if !in_the_window {
+            seen[Key::Hand as usize] = (String::new(), seen[Key::React as usize].1);
+        }
+        seen
+    }
+
+    /// Raises or lowers the hand: with its button in the meeting's window, or else with the one in the reactions
+    /// menu, which is opened for it as for a reaction. What is remembered of the hand is the other way round after a
+    /// press: until the button is read again, if it ever is. The menu is not closed after a press: a reaction does
+    /// not do that either.
+    fn hand(&mut self, pc: &mut impl Pc<Button = B>) -> Result<(), Failure> {
+        const WORD: &str = "hand";
+        if self.buttons[Key::Hand as usize].is_none() {
+            self.find_buttons(pc)?;
+        }
+        let pressed = if self.buttons[Key::Hand as usize].is_some() {
+            self.press(pc, Key::Hand, WORD)?
+        } else if self.buttons[Key::React as usize].is_none() {
+            self.log(pc, &format!("no '{WORD}' button in the meeting window"));
+            false
+        } else if !self.press(pc, Key::React, "react")? {
+            false
+        } else if self.choose(pc, HAND_ID, &[])? {
+            true
+        } else {
+            self.log(pc, &format!("no '{WORD}' button in the reactions menu"));
+            // Closes the menu again.
+            self.press(pc, Key::React, "react")?;
+            false
+        };
+        if pressed {
+            self.hand_raised = !self.hand_raised;
+        }
+        Ok(())
+    }
+
+    // ---------- reading and pressing ----------
+
     /// Reads the meeting in `window`.
-    fn read(&mut self, pc: &mut impl Pc<Button = B>, window: isize) -> Read {
+    fn read(&mut self, pc: &mut impl Pc<Button = B>, window: isize, now: Duration) -> Read {
         let title = match pc.title(window) {
             Ok(title) => title,
             Err(Unread::Gone) => return Read::Gone,
@@ -553,19 +745,34 @@ impl<B: Clone> Bridge<B> {
             // It is empty, as it is for the script.
             Err(Unread::Other) => String::new(),
         };
-        let mut seen = self.glance(pc);
-        if seen == Err(Unread::Gone) {
-            // Teams made its buttons anew: the old ones are of no use any more. Whether there still is a meeting
-            // without them is for the next look at the windows to say.
+        // Without its hang-up button the window is only kept: its buttons are looked for with every pass.
+        let without = self.lost.is_some() || self.buttons[Key::Leave as usize].is_none();
+        if without && self.find_buttons(pc).is_err() {
+            return Read::Nothing;
+        }
+        let mut glance = self.glance(pc);
+        if glance == Err(Unread::Gone) {
+            // Teams made its buttons anew: the old ones are of no use any more.
             if self.find_buttons(pc).is_err() {
                 return Read::Nothing;
             }
-            seen = self.glance(pc);
+            glance = self.glance(pc);
         }
-        match seen {
-            Ok(seen) => Read::Line(meeting_line(&title, &seen)),
-            Err(_) => Read::Nothing,
+        let Ok(glance) = glance else {
+            return Read::Nothing;
+        };
+        // The hand is in the reactions menu, which is read here while the window is kept without its other buttons.
+        let seen = self.seen(glance);
+        if self.buttons[Key::Leave as usize].is_none() {
+            return if self.holds(now, &title) {
+                Read::Nothing
+            } else {
+                Read::Gone
+            };
         }
+        let line = meeting_line(&title, &seen, self.hand_raised);
+        self.known_as = Some(title);
+        Read::Line(line)
     }
 
     /// The line for what there is now. None when the meeting's window does not say.
@@ -581,13 +788,13 @@ impl<B: Clone> Bridge<B> {
             looks = 1;
         }
         while let Some(window) = self.window {
-            match self.read(pc, window) {
+            match self.read(pc, window, now) {
                 Read::Line(line) => return Some(line),
                 Read::Nothing => return None,
                 Read::Gone => {}
             }
-            // The window is gone. There may be another meeting, which is looked for at once: also when the windows
-            // were just looked through, and this one closed right after.
+            // The window is gone, or is kept no longer. There may be another meeting, which is looked for at once:
+            // also when the windows were just looked through, and this one closed right after.
             self.leave_window();
             if looks == 2 {
                 break;
@@ -606,8 +813,8 @@ impl<B: Clone> Bridge<B> {
         }
     }
 
-    /// Presses a button: as a button where it takes that, else as a switch. `word` is what the helper called it.
-    /// Whether it was pressed; the error is for a window that can't be searched for its buttons any more.
+    /// Presses a button of the meeting: see press_it. `word` is what the helper called it. Whether it was pressed;
+    /// the error is for a window that can't be searched for its buttons any more.
     fn press(
         &mut self,
         pc: &mut impl Pc<Button = B>,
@@ -621,11 +828,7 @@ impl<B: Clone> Bridge<B> {
             self.log(pc, &format!("no '{word}' button in the meeting window"));
             return Ok(false);
         };
-        let pressed = match pc.invoke(&button) {
-            Some(pressed) => pressed,
-            None => pc.toggle(&button),
-        };
-        match pressed {
+        match press_it(pc, &button) {
             Ok(()) => Ok(true),
             Err(Failure(why)) => {
                 self.log(pc, &format!("couldn't press '{word}': {why}"));
@@ -635,32 +838,57 @@ impl<B: Clone> Bridge<B> {
         }
     }
 
+    /// Looks for a choice in the reactions menu, which was just asked for and takes a moment to be there, and presses
+    /// it. It is the button or menu item with this id, or, while nothing in the window has the id, one that has one
+    /// of these names as a reaction does. Whether it was pressed.
+    fn choose(
+        &mut self,
+        pc: &mut impl Pc<Button = B>,
+        id: &str,
+        names: &[&str],
+    ) -> Result<bool, Failure> {
+        let Some(window) = self.window else {
+            return Ok(false);
+        };
+        let from = pc.now();
+        while pc.now().saturating_sub(from) < MENU_WAIT {
+            pc.wait(MENU_LOOK_EVERY);
+            let choices = pc.choices(window)?;
+            let mut found: Vec<&B> = choices
+                .iter()
+                .filter(|(its, _, _)| its == id)
+                .map(|(_, _, choice)| choice)
+                .collect();
+            if found.is_empty() {
+                found = choices
+                    .iter()
+                    .filter(|(_, name, _)| names.iter().any(|want| is_reaction(name, want)))
+                    .map(|(_, _, choice)| choice)
+                    .collect();
+            }
+            if found.into_iter().any(|choice| press_it(pc, choice).is_ok()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Opens the reactions menu and presses the reaction in it. `word` is None for a line without one, which is an
     /// error in the script too.
     fn react(&mut self, pc: &mut impl Pc<Button = B>, word: Option<&str>) -> Result<(), Failure> {
         let word = word.ok_or_else(|| Failure(NO_REACTION_NAMED.into()))?;
-        let Some((_, want)) = REACTIONS.iter().find(|(known, _)| same_word(known, word)) else {
+        let Some((_, id, names)) = REACTIONS
+            .iter()
+            .find(|(known, _, _)| same_word(known, word))
+        else {
             return Ok(());
         };
-        if !self.press(pc, Key::React, "react")? {
+        if !self.press(pc, Key::React, "react")? || self.choose(pc, id, names)? {
             return Ok(());
-        }
-        // The menu takes a moment to be there.
-        let from = pc.now();
-        while pc.now().saturating_sub(from) < MENU_WAIT {
-            pc.wait(MENU_LOOK_EVERY);
-            let Some(window) = self.window else {
-                return Ok(());
-            };
-            for (name, choice) in pc.choices(window)? {
-                if is_reaction(&name, want) && matches!(pc.invoke(&choice), Some(Ok(()))) {
-                    return Ok(());
-                }
-            }
         }
         self.log(
             pc,
-            &format!("reaction '{want}' not found in the reactions menu"),
+            &format!("reaction '{}' not found in the reactions menu", names[0]),
         );
         // Closes the menu again.
         self.press(pc, Key::React, "react")?;
@@ -674,12 +902,12 @@ impl<B: Clone> Bridge<B> {
         let word = parts.next().unwrap_or_default();
         let done = if same_word(word, "react") {
             self.react(pc, parts.next())
-        } else if let Some((key, _, _)) =
-            BUTTONS.iter().find(|(_, known, _)| same_word(known, word))
-        {
-            self.press(pc, *key, word).map(|_| ())
         } else {
-            Ok(())
+            match BUTTONS.iter().find(|(_, known, _)| same_word(known, word)) {
+                Some((Key::Hand, _, _)) => self.hand(pc),
+                Some((key, _, _)) => self.press(pc, *key, word).map(|_| ()),
+                None => Ok(()),
+            }
         };
         if let Err(Failure(why)) = done {
             self.log(pc, &format!("command '{line}' failed: {why}"));
@@ -744,6 +972,34 @@ fn found<T>(search: windows::core::Result<T>) -> Result<Option<T>, Failure> {
         Ok(found) => Ok(Some(found)),
         Err(error) if error.code().is_ok() => Ok(None),
         Err(error) => Err(words(error)),
+    }
+}
+
+/// One of the ways to press a button, when the button takes it. None when it does not.
+fn way<T: Interface>(
+    button: &IUIAutomationElement,
+    pattern: UIA_PATTERN_ID,
+) -> windows::core::Result<Option<T>> {
+    // SAFETY: a plain call, on the one thread that uses these objects.
+    match unsafe { button.GetCurrentPatternAs::<T>(pattern) } {
+        Ok(way) => Ok(Some(way)),
+        // It hands back nothing, which comes through as an error without a code.
+        Err(error) if error.code().is_ok() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// A way to press a button that is not the last one to be tried, pressed with `press`. When the button can't be
+/// asked for it, the next way is tried, unless Teams does not answer: asking it once more would take as long again.
+fn pressed<T: Interface>(
+    button: &IUIAutomationElement,
+    pattern: UIA_PATTERN_ID,
+    press: impl FnOnce(T) -> windows::core::Result<()>,
+) -> Option<Result<(), Failure>> {
+    match way::<T>(button, pattern) {
+        Ok(Some(way)) => Some(press(way).map_err(words)),
+        Err(error) if unread(&error) == Unread::Hung => Some(Err(words(error))),
+        _ => None,
     }
 }
 
@@ -930,12 +1186,14 @@ impl Pc for WindowsPc {
             })
     }
 
-    fn has_hang_up(&mut self, window: isize) -> Result<bool, Failure> {
+    fn has_hang_up(&mut self, window: isize) -> Result<(bool, Duration), Failure> {
+        let from = Instant::now();
         // SAFETY: plain calls, on the one thread that uses these objects.
-        unsafe {
+        let found = unsafe {
             let window = self.uia.ElementFromHandle(hwnd(window)).map_err(words)?;
-            Ok(found(window.FindFirst(TreeScope_Descendants, &self.hang_up))?.is_some())
-        }
+            found(window.FindFirst(TreeScope_Descendants, &self.hang_up))?.is_some()
+        };
+        Ok((found, from.elapsed()))
     }
 
     fn buttons(&mut self, window: isize) -> Result<Vec<(String, Self::Button)>, Failure> {
@@ -962,37 +1220,67 @@ impl Pc for WindowsPc {
     }
 
     fn invoke(&mut self, button: &Self::Button) -> Option<Result<(), Failure>> {
+        // SAFETY: a plain call, on the one thread that uses these objects.
+        pressed(
+            button,
+            UIA_InvokePatternId,
+            |way: IUIAutomationInvokePattern| unsafe { way.Invoke() },
+        )
+    }
+
+    fn toggle(&mut self, button: &Self::Button) -> Option<Result<(), Failure>> {
+        // SAFETY: a plain call, on the one thread that uses these objects.
+        pressed(
+            button,
+            UIA_TogglePatternId,
+            |way: IUIAutomationTogglePattern| unsafe { way.Toggle() },
+        )
+    }
+
+    fn opened(&mut self, button: &Self::Button) -> Option<Result<Opened, Failure>> {
+        let way =
+            match way::<IUIAutomationExpandCollapsePattern>(button, UIA_ExpandCollapsePatternId) {
+                Ok(way) => way?,
+                Err(error) => return Some(Err(words(error))),
+            };
+        // SAFETY: a plain call, on the one thread that uses these objects.
+        let opened = unsafe { way.CurrentExpandCollapseState() }.map(|state| match state {
+            state if state == ExpandCollapseState_Collapsed => Opened::Collapsed,
+            state if state == ExpandCollapseState_Expanded => Opened::Expanded,
+            state if state == ExpandCollapseState_PartiallyExpanded => Opened::PartlyExpanded,
+            _ => Opened::Leaf,
+        });
+        Some(opened.map_err(words))
+    }
+
+    fn open(&mut self, button: &Self::Button, open: bool) -> Result<(), Failure> {
+        let way = way::<IUIAutomationExpandCollapsePattern>(button, UIA_ExpandCollapsePatternId)
+            .map_err(words)?
+            .ok_or_else(|| Failure(NO_PATTERN.into()))?;
         // SAFETY: plain calls, on the one thread that uses these objects.
         unsafe {
-            match button.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
-                Ok(press) => Some(press.Invoke().map_err(words)),
-                // Teams does not answer: asking it once more, as a switch, would take as long again.
-                Err(error) if unread(&error) == Unread::Hung => Some(Err(words(error))),
-                Err(_) => None,
+            if open {
+                way.Expand()
+            } else {
+                way.Collapse()
             }
         }
+        .map_err(words)
     }
 
-    fn toggle(&mut self, button: &Self::Button) -> Result<(), Failure> {
-        // SAFETY: plain calls, on the one thread that uses these objects.
-        unsafe {
-            found(button.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId))?
-                .ok_or_else(|| Failure(NO_PATTERN.into()))?
-                .Toggle()
-                .map_err(words)
-        }
-    }
-
-    fn choices(&mut self, window: isize) -> Result<Vec<(String, Self::Button)>, Failure> {
+    fn choices(&mut self, window: isize) -> Result<Vec<(String, String, Self::Button)>, Failure> {
         let all = self.all(window, &self.buttons_and_menu_items)?;
-        // SAFETY: plain calls; the kind and the name came with each.
+        // SAFETY: plain calls; the kind, the id and the name came with each.
         let (buttons, menu_items): (Vec<_>, Vec<_>) = all.into_iter().partition(|choice| {
             unsafe { choice.CachedControlType() }.is_ok_and(|kind| kind == UIA_ButtonControlTypeId)
         });
         Ok(buttons
             .into_iter()
             .chain(menu_items)
-            .map(|choice| (text(unsafe { choice.CachedName() }), choice))
+            .map(|choice| {
+                let (id, name) = unsafe { (choice.CachedAutomationId(), choice.CachedName()) };
+                (text(id), text(name), choice)
+            })
             .collect())
     }
 
@@ -1118,7 +1406,9 @@ mod tests {
 
     /// The sessions of the golden file in which the bridge does better than the script on purpose. The tests of the
     /// names below say how.
-    const NOT_AS_THE_SCRIPT: [&str; 7] = [
+    const NOT_AS_THE_SCRIPT: [&str; 9] = [
+        "the-hand-is-in-the-reactions-menu",
+        "the-buttons-leave-while-a-menu-is-open",
         "the-meeting-window-closes",
         "the-buttons-are-made-anew",
         "one-button-is-gone",
@@ -1175,6 +1465,8 @@ mod tests {
         enabled: bool,
         invoke: bool,
         toggle: bool,
+        /// How far open it is, when it is something that opens and closes.
+        open: Option<Opened>,
         hidden: bool,
         gone: bool,
         fails: bool,
@@ -1202,6 +1494,21 @@ mod tests {
         slow: Vec<isize>,
         /// How often a title or a button was read.
         reads: usize,
+        /// How often a button was asked for a way to press it.
+        asked: usize,
+        /// How long a search for the hang-up button is said to take. The clock does not move for it.
+        search_takes: Duration,
+    }
+
+    /// How far open something is, by its letter in the golden file.
+    fn opened_of(letter: char) -> Option<Opened> {
+        match letter {
+            'c' => Some(Opened::Collapsed),
+            'x' => Some(Opened::Expanded),
+            'p' => Some(Opened::PartlyExpanded),
+            'l' => Some(Opened::Leaf),
+            _ => None,
+        }
     }
 
     impl Fake {
@@ -1270,6 +1577,7 @@ mod tests {
                         enabled: flag('e'),
                         invoke: flag('i'),
                         toggle: flag('t'),
+                        open: f[5].chars().find_map(opened_of),
                         hidden: flag('h'),
                         ..Default::default()
                     });
@@ -1285,6 +1593,11 @@ mod tests {
                 }
                 "enabled" => self.thing(&f[1]).enabled = f[2] == "1",
                 "fails" => self.thing(&f[1]).fails = f[2] == "1",
+                "open" => {
+                    let open = opened_of(f[2].chars().next().unwrap());
+                    assert!(open.is_some(), "{line}");
+                    self.thing(&f[1]).open = open;
+                }
                 "shown" => {
                     for id in &f[2..] {
                         let thing = self.thing(id);
@@ -1334,6 +1647,11 @@ mod tests {
                 return Err(Failure(NOT_ENABLED.into()));
             }
             self.did.push(format!("press\t{id}\t{how}"));
+            match how {
+                "expand" => self.thing(&id.to_string()).open = Some(Opened::Expanded),
+                "collapse" => self.thing(&id.to_string()).open = Some(Opened::Collapsed),
+                _ => {}
+            }
             for (later, what) in self.rules.get(&id).cloned().unwrap_or_default() {
                 match later {
                     0 => self.happen(&what),
@@ -1351,6 +1669,18 @@ mod tests {
                 .filter(|thing| is_it(thing))
                 .map(|thing| thing.id)
                 .collect()
+        }
+
+        /// A button is asked for one of the ways to press it: None when it does not take that one, and an error
+        /// when its window does not answer in time.
+        fn way(&mut self, id: u32, takes: impl Fn(&Thing) -> bool) -> Option<Result<(), Failure>> {
+            self.asked += 1;
+            let hung = self.hung.clone();
+            let thing = self.thing(&id.to_string());
+            if hung.contains(&thing.window) {
+                return Some(Err(Failure(TIMED_OUT.into())));
+            }
+            (!thing.gone && takes(thing)).then_some(Ok(()))
         }
 
         fn searchable(&self, window: isize) -> Result<(), Failure> {
@@ -1399,15 +1729,16 @@ mod tests {
                 .ok_or(Unread::Gone)
         }
 
-        fn has_hang_up(&mut self, window: isize) -> Result<bool, Failure> {
+        fn has_hang_up(&mut self, window: isize) -> Result<(bool, Duration), Failure> {
             if !self.is_open(window) {
                 return Err(Failure(NOT_AVAILABLE.into()));
             }
             self.did.push(format!("search\t{window}"));
             self.searchable(window)?;
-            Ok(!self
+            let found = !self
                 .found(window, |thing| thing.automation_id == HANG_UP_ID)
-                .is_empty())
+                .is_empty();
+            Ok((found, self.search_takes))
         }
 
         fn buttons(&mut self, window: isize) -> Result<Vec<(String, u32)>, Failure> {
@@ -1440,29 +1771,45 @@ mod tests {
         }
 
         fn invoke(&mut self, button: &u32) -> Option<Result<(), Failure>> {
-            let hung = self.hung.clone();
-            let thing = self.thing(&button.to_string());
-            if hung.contains(&thing.window) {
-                return Some(Err(Failure(TIMED_OUT.into())));
-            }
-            (!thing.gone && thing.invoke).then(|| self.press(*button, "invoke"))
+            let can = self.way(*button, |thing| thing.invoke)?;
+            Some(can.and_then(|()| self.press(*button, "invoke")))
         }
 
-        fn toggle(&mut self, button: &u32) -> Result<(), Failure> {
-            let thing = self.thing(&button.to_string());
-            if thing.gone || !thing.toggle {
-                return Err(Failure(NO_PATTERN.into()));
-            }
-            self.press(*button, "toggle")
+        fn toggle(&mut self, button: &u32) -> Option<Result<(), Failure>> {
+            let can = self.way(*button, |thing| thing.toggle)?;
+            Some(can.and_then(|()| self.press(*button, "toggle")))
         }
 
-        fn choices(&mut self, window: isize) -> Result<Vec<(String, u32)>, Failure> {
+        fn opened(&mut self, button: &u32) -> Option<Result<Opened, Failure>> {
+            let can = self.way(*button, |thing| thing.open.is_some())?;
+            Some(can.map(|()| self.thing(&button.to_string()).open.unwrap()))
+        }
+
+        fn open(&mut self, button: &u32, open: bool) -> Result<(), Failure> {
+            // UI Automation refuses to open what is open, to close what is closed, and either for what does neither.
+            let is = self.thing(&button.to_string()).open;
+            let (how, not) = if open {
+                ("expand", Opened::Expanded)
+            } else {
+                ("collapse", Opened::Collapsed)
+            };
+            assert!(
+                is.is_some_and(|is| is != not && is != Opened::Leaf),
+                "{how} of {button}, which is {is:?}"
+            );
+            self.press(*button, how)
+        }
+
+        fn choices(&mut self, window: isize) -> Result<Vec<(String, String, u32)>, Failure> {
             self.searchable(window)?;
             let mut choices = self.found(window, |thing| thing.kind == "button");
             choices.extend(self.found(window, |thing| thing.kind == "menuitem"));
             Ok(choices
                 .into_iter()
-                .map(|id| (self.thing(&id.to_string()).name.clone(), id))
+                .map(|id| {
+                    let thing = self.thing(&id.to_string());
+                    (thing.automation_id.clone(), thing.name.clone(), id)
+                })
                 .collect())
         }
 
@@ -1606,11 +1953,17 @@ mod tests {
             .map(|name| (name.to_string(), true))
     }
 
+    /// The line for a meeting whose hand is as the name of its button says.
+    fn line_of(window_title: &str, seen: &Seen) -> String {
+        let hand_raised = is_hand_raised(&seen[Key::Hand as usize].0);
+        meeting_line(window_title, seen, hand_raised)
+    }
+
     /// What the bridge says of the meeting of the harness's template.
     fn usual() -> String {
         format!(
             "out\t{}",
-            meeting_line(TITLE, &seen(MIC, CAM, HAND, SHARE, CHAT))
+            line_of(TITLE, &seen(MIC, CAM, HAND, SHARE, CHAT))
         )
     }
 
@@ -1647,14 +2000,17 @@ mod tests {
             if NOT_AS_THE_SCRIPT.contains(&name) {
                 continue;
             }
+            // The script leaves a window without a meeting alone for 30 seconds. So does the bridge when a search
+            // takes 600 ms or longer, as it does here.
             let mut play = Play::default();
+            play.pc.search_takes = Duration::from_millis(600);
             for (at, (step, theirs)) in steps.iter().enumerate() {
                 let ours = play.step(step);
                 assert_eq!(&ours, theirs, "{name}, step {at}: {step}");
             }
             compared += 1;
         }
-        assert_eq!(compared, 25);
+        assert_eq!(compared, 29);
         for name in NOT_AS_THE_SCRIPT {
             assert!(
                 sessions().iter().any(|(session, _)| *session == name),
@@ -1670,13 +2026,13 @@ mod tests {
             let [title, mic, cam, hand, share, chat, line] = &part[..] else {
                 panic!("{part:?}");
             };
-            let ours = meeting_line(title, &seen(mic, cam, hand, share, chat));
+            let ours = line_of(title, &seen(mic, cam, hand, share, chat));
             if title.contains('&') {
                 // The script is handed the window's title without its first "&", and says that one. Here the title
                 // is said as it is: a_title_is_said_with_its_ampersands.
                 let without = title.replacen('&', "", 1);
                 assert_eq!(
-                    &meeting_line(&without, &seen(mic, cam, hand, share, chat)),
+                    &line_of(&without, &seen(mic, cam, hand, share, chat)),
                     line,
                     "{part:?}"
                 );
@@ -1770,7 +2126,7 @@ mod tests {
         for (seen, can) in seen.iter_mut().zip(can) {
             seen.1 = can;
         }
-        format!("out\t{}", meeting_line(title, &seen))
+        format!("out\t{}", line_of(title, &seen))
     }
 
     #[test]
@@ -1872,10 +2228,10 @@ mod tests {
 
     #[test]
     fn a_button_that_is_gone_for_good_is_not_held_on_to() {
-        let without_hand = said(
+        let without_camera = said(
             TITLE,
-            [MIC, CAM, "", SHARE, CHAT],
-            [true, true, false, true, true, true, true],
+            [MIC, "", HAND, SHARE, CHAT],
+            [true, false, true, true, true, true, true],
         );
         assert_eq!(
             played("one-button-is-gone"),
@@ -1884,21 +2240,21 @@ mod tests {
                 "search\t501",
                 "buttons\t501",
                 &usual(),
-                "gone\t12",
+                "gone\t14",
                 "pass",
                 "buttons\t501",
-                &without_hand,
+                &without_camera,
                 "pass",
                 "pass",
                 "pass",
                 "pass",
                 "search\t501",
                 "pass",
-                "line\thand",
+                "line\tvideo",
                 "pass",
                 // It is looked for once more when it is asked for. The script tries to press the one it holds.
                 "buttons\t501",
-                "out\t{\"type\":\"log\",\"msg\":\"no \\u0027hand\\u0027 button in the meeting window\"}",
+                "out\t{\"type\":\"log\",\"msg\":\"no \\u0027video\\u0027 button in the meeting window\"}",
                 "search\t501",
                 "pass",
             ]
@@ -1906,43 +2262,32 @@ mod tests {
     }
 
     #[test]
-    fn when_the_meeting_ends_in_its_window_the_buttons_are_looked_for_once_more() {
-        // The window stays, without the buttons. It says what the script says, when the script says it: a meeting
-        // without buttons until the next look at the windows. A window that is searched for its hang-up button too
-        // early is not searched again for 30 seconds, so that is left to the look, as in the script.
+    fn a_meeting_whose_buttons_go_and_come_back_in_its_window_is_not_said_to_be_over() {
+        // The window stays, without the buttons. The script says a meeting without buttons until its next look at
+        // the windows, then "not in a meeting", and finds the new buttons 30 seconds later. Here the window is kept
+        // and nothing is said, while its buttons are looked for with every pass:
+        // a_meeting_window_without_its_buttons_is_kept_for_sixty_seconds_and_no_longer.
         let again = said(
             TITLE,
             [MIC, "", "", "", ""],
             [true, false, false, false, false, false, true],
         );
-        assert_eq!(
-            played("the-meeting-ends-in-its-window"),
-            [
-                "pass",
-                "search\t501",
-                "buttons\t501",
-                &usual(),
-                "pass",
-                "gone\t11\t12\t13\t14\t15\t16\t17",
-                "pass",
-                "buttons\t501",
-                &said(TITLE, [""; 5], [false; 7]),
-                "pass",
-                "pass",
-                "pass",
-                "search\t501",
-                NOT_IN_A_MEETING,
-                "pass",
-                "pass",
-                "pass",
-                "tick\t30000",
-                "pass",
-                "search\t501",
-                "buttons\t501",
-                &again,
-                "pass",
-            ]
-        );
+        let mut expected = vec![
+            "pass",
+            "search\t501",
+            "buttons\t501",
+            &usual(),
+            "pass",
+            "gone\t11\t12\t13\t14\t15\t16\t17",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>();
+        for _ in 0..7 {
+            expected.extend(["pass", "buttons\t501"].map(String::from));
+        }
+        expected.extend([&again, "tick\t30000", "pass", "search\t501", "pass"].map(String::from));
+        assert_eq!(played("the-meeting-ends-in-its-window"), expected);
     }
 
     #[test]
@@ -2133,9 +2478,613 @@ mod tests {
         play.pc.hung.clear();
         assert_eq!(
             bridge.glance(&mut play.pc),
-            Ok(seen(MIC, CAM, HAND, SHARE, CHAT))
+            Ok(seen(MIC, CAM, HAND, SHARE, CHAT).map(Some))
         );
         assert_eq!(play.pc.reads, 8);
+    }
+
+    // ---------- how a button is pressed ----------
+
+    /// A meeting whose seven buttons, in the order of Key, have these flags of the golden file. They are the elements
+    /// 1 to 7, and the bridge has found them.
+    fn call(flags: [&str; 7]) -> Play {
+        let mut play = Play::default();
+        play.steps(&["procs\t100", "window\t501\t100\tCall | Microsoft Teams"]);
+        for (at, ((_, word, id), flags)) in BUTTONS.iter().zip(flags).enumerate() {
+            play.step(&format!(
+                "element\t{}\t501\tbutton\t{id}\t{flags}\t{word}",
+                at + 1
+            ));
+        }
+        play.steps(&["begin", "pass"]);
+        play
+    }
+
+    /// What the bridge does when these lines come from the helper, without the look at the windows after them.
+    fn after(play: &mut Play, lines: &[&str]) -> Vec<String> {
+        for line in lines {
+            play.step(&format!("line\t{line}"));
+        }
+        let mut did = play.step("pass");
+        did.retain(|did| !did.starts_with("search\t"));
+        did
+    }
+
+    fn could_not_press(word: &str, why: &str) -> String {
+        format!("out\t{{\"type\":\"log\",\"msg\":\"couldn\\u0027t press \\u0027{word}\\u0027: {why}\"}}")
+    }
+
+    #[test]
+    fn a_button_that_only_opens_and_closes_is_opened_by_a_press_and_closed_by_the_next() {
+        // Teams' Share, Chat and React are such buttons, and its Leave is one while the screen is shared.
+        let mut play = call(["ei", "ei", "ei", "ec", "ec", "ec", "ec"]);
+        assert_eq!(after(&mut play, &["chat"]), ["press\t5\texpand"]);
+        assert_eq!(after(&mut play, &["chat"]), ["press\t5\tcollapse"]);
+        assert_eq!(after(&mut play, &["chat"]), ["press\t5\texpand"]);
+        assert_eq!(
+            after(&mut play, &["share", "share", "leave"]),
+            ["press\t6\texpand", "press\t6\tcollapse", "press\t7\texpand"]
+        );
+    }
+
+    #[test]
+    fn a_button_is_opened_when_it_is_partly_open_and_closed_when_it_is_open() {
+        let mut play = call(["ei", "ei", "ei", "ep", "ex", "ec", "ei"]);
+        assert_eq!(
+            after(&mut play, &["react bogus", "chat", "share"]),
+            ["press\t5\tcollapse", "press\t6\texpand"]
+        );
+        play.step("open\t5\tp");
+        assert_eq!(after(&mut play, &["chat"]), ["press\t5\texpand"]);
+        // Once it is open it is closed, also when it was the page that opened it.
+        play.step("open\t6\tc");
+        assert_eq!(after(&mut play, &["share"]), ["press\t6\texpand"]);
+    }
+
+    #[test]
+    fn a_button_is_pressed_as_a_button_first_and_as_a_switch_second() {
+        let mut play = call(["eitc", "eic", "eit", "etc", "etx", "ec", "ei"]);
+        assert_eq!(
+            after(&mut play, &["mute", "video", "hand", "chat", "share"]),
+            [
+                "press\t1\tinvoke",
+                "press\t2\tinvoke",
+                "press\t3\tinvoke",
+                "press\t5\ttoggle",
+                "press\t6\texpand",
+            ]
+        );
+        // And the menu of the reactions is asked for in the same way.
+        play.step("element\t8\t501\tbutton\tlike-button\tei\tLike");
+        assert_eq!(
+            after(&mut play, &["react like"]),
+            ["press\t4\ttoggle", "press\t8\tinvoke"]
+        );
+    }
+
+    #[test]
+    fn a_button_that_takes_none_of_the_three_ways_is_not_pressed() {
+        // One without any of them, and one that opens and closes by what it is, but is a leaf: it can do neither.
+        let mut play = call(["e", "el", "ei", "ei", "ei", "ei", "ei"]);
+        for word in ["mute", "video"] {
+            assert_eq!(
+                after(&mut play, &[word]),
+                [
+                    could_not_press(word, "Unsupported Pattern."),
+                    "buttons\t501".to_string()
+                ]
+            );
+        }
+        // A disabled one takes no press in the one way it has.
+        play.steps(&["open\t2\tc", "enabled\t2\t0"]);
+        assert_eq!(
+            after(&mut play, &["video"])[0],
+            could_not_press(
+                "video",
+                "The operation is not allowed on a nonenabled element."
+            )
+        );
+    }
+
+    #[test]
+    fn a_teams_that_hangs_is_asked_for_one_way_to_press_and_not_for_three() {
+        // Every call that gets no answer takes as long as it gets.
+        for flags in ["ei", "et", "ec", "e"] {
+            let mut play = call([flags, "ei", "ei", "ei", "ei", "ei", "ei"]);
+            play.pc.hung.push(501);
+            play.pc.asked = 0;
+            let did = after(&mut play, &["mute"]);
+            assert_eq!(
+                did[0],
+                could_not_press("mute", "The operation has timed out."),
+                "{flags}"
+            );
+            assert_eq!(play.pc.asked, 1, "{flags}");
+            // When it answers again, it is asked for each way until it takes one.
+            play.pc.hung.clear();
+            play.pc.asked = 0;
+            after(&mut play, &["mute"]);
+            let asked = ["ei", "et", "ec", "e"]
+                .iter()
+                .position(|known| *known == flags)
+                .unwrap()
+                .min(2)
+                + 1;
+            assert_eq!(play.pc.asked, asked, "{flags}");
+        }
+    }
+
+    #[test]
+    fn a_press_that_fails_in_the_way_a_button_takes_is_not_tried_in_the_next() {
+        // A disabled switch that opens and closes as well says why it is not pressed, and is not asked for more.
+        let mut play = call(["tc", "ei", "ei", "ei", "ei", "ei", "ei"]);
+        play.pc.asked = 0;
+        assert_eq!(
+            after(&mut play, &["mute"])[0],
+            could_not_press(
+                "mute",
+                "The operation is not allowed on a nonenabled element."
+            )
+        );
+        // Whether it is pressed as a button, and whether as a switch.
+        assert_eq!(play.pc.asked, 2);
+    }
+
+    #[test]
+    fn a_reaction_is_pressed_in_the_first_way_it_takes() {
+        // As the script does it in this session of the golden file: a leaf and a button without a way are passed
+        // over, a disabled menu item is not pressed, and the first that takes a press gets it.
+        let presses: Vec<String> = played("a-reaction-that-can-not-be-pressed")
+            .into_iter()
+            .filter(|did| did.starts_with("press\t") && !did.starts_with("press\t13\t"))
+            .collect();
+        assert_eq!(
+            presses,
+            [
+                "press\t35\texpand",
+                "press\t35\tcollapse",
+                "press\t33\tinvoke",
+                "press\t36\ttoggle"
+            ]
+        );
+    }
+
+    // ---------- Teams as it was seen ----------
+
+    fn presses(did: &[String]) -> Vec<&str> {
+        did.iter()
+            .filter(|did| did.starts_with("press\t"))
+            .map(String::as_str)
+            .collect()
+    }
+
+    #[test]
+    fn a_reaction_is_the_button_with_its_id_and_one_by_its_name_only_while_none_has_the_id() {
+        let did = played("reactions-by-their-ids");
+        assert_eq!(
+            presses(&did),
+            [
+                // "Thumbs up" has the id, and "Like", which comes before it, does not.
+                "press\t13\texpand",
+                "press\t21\tinvoke",
+                // Two have the id for "love". The first is disabled, the second is named "Love".
+                "press\t13\texpand",
+                "press\t22\tinvoke",
+                // Nothing has the ids of these two: they go by their names.
+                "press\t13\texpand",
+                "press\t24\tinvoke",
+                "press\t13\texpand",
+                "press\t25\tinvoke",
+                // The one with the id is disabled: "Like" is not pressed in its place, and the menu is closed again.
+                "press\t13\texpand",
+                "press\t13\tcollapse",
+                // The one with the id is gone.
+                "press\t13\texpand",
+                "press\t20\tinvoke",
+            ]
+        );
+        assert!(did.contains(
+            &"out\t{\"type\":\"log\",\"msg\":\"reaction \\u0027Like\\u0027 not found in the reactions menu\"}"
+                .to_string()
+        ));
+    }
+
+    #[test]
+    fn love_goes_by_both_of_its_names() {
+        for name in ["Love", "Heart"] {
+            let mut play = usual_meeting();
+            play.steps(&[&format!("element\t21\t501\tbutton\t-\tei\t{name}"), "pass"]);
+            assert_eq!(
+                after(&mut play, &["react love"]),
+                ["press\t13\texpand", "press\t21\tinvoke"],
+                "{name}"
+            );
+        }
+    }
+
+    const MEETING: &str = "Meeting with someone | Microsoft Teams";
+
+    /// What the bridge says of the meeting of the sessions that have one as Teams was seen to have it: muted, without
+    /// a button for the hand in the window.
+    fn seen_meeting(hand_raised: bool) -> String {
+        let mut seen = seen("Unmute mic", "Turn camera on", "", "Share", "Chat");
+        seen[Key::Leave as usize].0 = "Leave".into();
+        format!("out\t{}", meeting_line(MEETING, &seen, hand_raised))
+    }
+
+    #[test]
+    fn the_hand_in_the_window_is_pressed_there() {
+        // As in Teams before: the button is one of the window's, and its name says whether the hand is up.
+        let mut play = usual_meeting();
+        play.steps(&["on\t12\t0\tflip\t12\tRaise\tLower hand", "pass"]);
+        let raised = said(TITLE, [MIC, CAM, "Lower hand", SHARE, CHAT], [true; 7]);
+        assert!(raised.contains("\"isHandRaised\":true"));
+        assert_eq!(after(&mut play, &["hand"]), ["press\t12\tinvoke", &raised]);
+        assert_eq!(after(&mut play, &["hand"]), ["press\t12\tinvoke", &usual()]);
+        // The name decides, not the presses: a press that leaves the name as it is leaves the hand down.
+        let mut play = said_meeting();
+        assert_eq!(after(&mut play, &["hand"]), ["press\t12\tinvoke"]);
+        play.step("name\t12\tLower hand");
+        assert_eq!(play.step("pass"), [raised]);
+    }
+
+    #[test]
+    fn the_hand_in_the_reactions_menu_is_pressed_there_and_remembered() {
+        // The script presses the same, and says that the hand is down all along: it can't read the button.
+        let ours = played("the-hand-is-in-the-reactions-menu");
+        assert_eq!(
+            ours,
+            [
+                "pass",
+                "search\t501",
+                "buttons\t501",
+                &seen_meeting(false),
+                "line\thand",
+                "pass",
+                // It is not among the buttons, which are looked for once more. Then the menu is opened.
+                "buttons\t501",
+                "press\t13\texpand",
+                "press\t26\tinvoke",
+                "search\t501",
+                &seen_meeting(true),
+                "pass",
+                "line\thand",
+                "pass",
+                "buttons\t501",
+                "press\t13\texpand",
+                "press\t26\tinvoke",
+                "search\t501",
+                &seen_meeting(false),
+                "pass",
+            ]
+        );
+        assert!(seen_meeting(true).contains("\"isHandRaised\":true,"));
+        assert!(seen_meeting(true).contains("\"canToggleHand\":true,"));
+        let (_, steps) = sessions()
+            .into_iter()
+            .find(|(name, _)| *name == "the-hand-is-in-the-reactions-menu")
+            .unwrap();
+        let theirs: Vec<String> = steps.into_iter().flat_map(|(_, did)| did).collect();
+        assert_eq!(presses(&ours), presses(&theirs));
+        assert_eq!(presses(&theirs).len(), 4);
+    }
+
+    #[test]
+    fn the_name_of_the_hands_button_counts_for_more_than_what_is_remembered() {
+        // The menu stays open after the press, and the button says that the hand is still down.
+        let mut play = Play::default();
+        play.steps(&[
+            "procs\t100",
+            &format!("window\t501\t100\t{MEETING}"),
+            "element\t13\t501\tbutton\treaction-menu-button\tec\tReact",
+            "element\t15\t501\tbutton\tmicrophone-button\tei\tUnmute mic",
+            "element\t17\t501\tbutton\thangup-button\tei\tLeave",
+            "element\t26\t501\tbutton\traisehands-button\teih\tRaise",
+            "on\t13\t300\tshown\t1\t26",
+            "begin",
+            "pass",
+        ]);
+        let did = after(&mut play, &["hand"]);
+        assert_eq!(presses(&did), ["press\t13\texpand", "press\t26\tinvoke"]);
+        // What is remembered is said until the button is read: it is none of the buttons the bridge has.
+        assert!(
+            did[did.len() - 1].contains("\"isHandRaised\":true,"),
+            "{did:?}"
+        );
+        // The next "hand" looks for it, and presses it where it is: the menu is not opened again.
+        let did = after(&mut play, &["hand"]);
+        assert_eq!(presses(&did), ["press\t26\tinvoke"]);
+        assert!(
+            did[did.len() - 1].contains("\"isHandRaised\":false,"),
+            "{did:?}"
+        );
+        assert!(did[did.len() - 1].contains("\"hand\":\"Raise\""), "{did:?}");
+    }
+
+    #[test]
+    fn what_is_remembered_of_the_hand_is_forgotten_when_the_meeting_ends() {
+        let mut play = Play::default();
+        let meeting = |window: u32| {
+            [
+                format!("window\t{window}\t100\t{MEETING}"),
+                format!("element\t{window}3\t{window}\tbutton\treaction-menu-button\tec\tReact"),
+                format!("element\t{window}7\t{window}\tbutton\thangup-button\tei\tLeave"),
+                format!("element\t{window}6\t{window}\tbutton\traisehands-button\teih\tRaise"),
+                format!("on\t{window}3\t300\tshown\tx\t{window}6"),
+                format!("on\t{window}6\t0\tshown\t0\t{window}6"),
+            ]
+        };
+        play.step("procs\t100");
+        for step in meeting(501) {
+            play.step(&step);
+        }
+        play.steps(&["begin", "pass"]);
+        let did = after(&mut play, &["hand"]);
+        assert!(
+            did[did.len() - 1].contains("\"isHandRaised\":true,"),
+            "{did:?}"
+        );
+        // The hand does not come along to the next meeting, though nothing was said in between.
+        play.step("close\t501");
+        for step in meeting(502) {
+            play.step(&step);
+        }
+        let did = play.step("pass");
+        assert!(
+            did[did.len() - 1].contains("\"isHandRaised\":false,"),
+            "{did:?}"
+        );
+    }
+
+    #[test]
+    fn a_hang_up_button_that_only_opens_and_closes_is_pressed_and_the_sharing_bar_is_left_alone() {
+        // While the screen is shared: the bar in front has a share button, but no hang-up button, and is no
+        // meeting. Its button is element 91.
+        let did = played("sharing-the-screen");
+        assert_eq!(
+            presses(&did),
+            [
+                "press\t16\texpand",
+                "press\t16\tcollapse",
+                "press\t17\texpand"
+            ]
+        );
+        assert_eq!(
+            did[..4],
+            ["pass", "search\t503", "search\t502", "search\t501"]
+        );
+        // Once the meeting is left, "share" presses nothing: not the bar's button either.
+        let left = did.iter().position(|did| did == NOT_IN_A_MEETING).unwrap();
+        let no_button = "out\t{\"type\":\"log\",\"msg\":\"no \\u0027share\\u0027 button in the meeting window\"}";
+        assert_eq!(
+            did[left + 1..],
+            [
+                "line\tshare",
+                "pass",
+                no_button,
+                "tick\t30000",
+                "line\tshare",
+                "pass",
+                no_button,
+                "search\t503",
+                "search\t502",
+                "pass"
+            ]
+        );
+    }
+
+    // ---------- a meeting window without its buttons ----------
+
+    /// The usual meeting, said once. Its seven buttons are the elements 11 to 17.
+    fn said_meeting() -> Play {
+        let mut play = usual_meeting();
+        assert_eq!(play.step("pass")[2], usual());
+        play
+    }
+
+    const THE_SEVEN: &str = "11\t12\t13\t14\t15\t16\t17";
+
+    /// The lines that were said, of what the bridge did.
+    fn outs(did: &[String]) -> Vec<&str> {
+        did.iter()
+            .filter(|did| did.starts_with("out\t"))
+            .map(String::as_str)
+            .collect()
+    }
+
+    #[test]
+    fn a_meeting_window_without_its_buttons_is_kept_for_sixty_seconds_and_no_longer() {
+        // Whether the buttons are gone for good, or are only not to be found while the ones the bridge has still
+        // answer.
+        for lose in [
+            format!("gone\t{THE_SEVEN}"),
+            format!("shown\t0\t{THE_SEVEN}"),
+        ] {
+            let mut play = said_meeting();
+            // Up to the next look at the windows, which is the first to miss the ones that still answer.
+            play.step(&lose);
+            let mut did = play.steps(&["pass"; 5]);
+            let lost = play.bridge.as_ref().unwrap().lost.unwrap();
+            // 150 passes are 60 seconds.
+            let left = 150 - (play.pc.clock - lost.as_millis() as u64) / 400;
+            did.extend(play.steps(&vec!["pass"; left as usize]));
+            assert_eq!(outs(&did), [] as [&str; 0], "{lose}");
+            // Its buttons were looked for with every pass from when they were missed.
+            let looked = did.iter().filter(|did| *did == "buttons\t501").count();
+            assert_eq!(looked, 150, "{lose}");
+            assert!(play.bridge.as_ref().unwrap().window.is_some());
+            // Then there is no meeting, and the window is searched like any other without a hang-up button: now,
+            // and three seconds later.
+            assert_eq!(
+                play.step("pass"),
+                ["buttons\t501", "search\t501", NOT_IN_A_MEETING],
+                "{lose}"
+            );
+            assert_eq!(passes_with_a_search(&mut play, 17), [7, 15], "{lose}");
+        }
+    }
+
+    #[test]
+    fn a_meeting_window_without_its_buttons_is_no_meeting_once_it_closes_or_is_renamed() {
+        for end in ["close\t501", "title\t501\tCall ended | Microsoft Teams"] {
+            let mut play = said_meeting();
+            play.step(&format!("gone\t{THE_SEVEN}"));
+            assert_eq!(outs(&play.steps(&["pass"; 12])), [] as [&str; 0]);
+            play.step(end);
+            let did = play.step("pass");
+            assert_eq!(did[did.len() - 1], NOT_IN_A_MEETING, "{end}");
+            assert!(play.bridge.as_ref().unwrap().window.is_none());
+        }
+        // A title in other letters is another title.
+        let mut play = said_meeting();
+        play.steps(&[&format!("gone\t{THE_SEVEN}"), "pass"]);
+        play.step("title\t501\tWEEKLY SYNC | Microsoft Teams");
+        assert_eq!(outs(&play.step("pass")), [NOT_IN_A_MEETING]);
+    }
+
+    #[test]
+    fn the_buttons_of_a_meeting_window_that_was_kept_are_found_when_they_are_back() {
+        let mut play = said_meeting();
+        play.step(&format!("gone\t{THE_SEVEN}"));
+        assert_eq!(outs(&play.steps(&["pass"; 40])), [] as [&str; 0]);
+        // A press of a button that is not there fails, and says so.
+        assert_eq!(
+            after(&mut play, &["mute"]),
+            [
+                "buttons\t501",
+                "out\t{\"type\":\"log\",\"msg\":\"no \\u0027mute\\u0027 button in the meeting window\"}",
+                "buttons\t501",
+            ]
+        );
+        // They come back as they were: there is nothing to say.
+        play.steps(&[
+            "element\t111\t501\tbutton\tchat-button\tec\tChat",
+            "element\t112\t501\tbutton\traisehands-button\tei\tRaise",
+            "element\t113\t501\tbutton\treaction-menu-button\tec\tReact",
+            "element\t114\t501\tbutton\tvideo-button\tei\tTurn camera on (Ctrl+Shift+O)",
+            "element\t115\t501\tbutton\tmicrophone-button\tet\tMute mic (Ctrl+Shift+M)",
+            "element\t116\t501\tbutton\tshare-button\tec\tShare (Ctrl+Shift+E)",
+            "element\t117\t501\tbutton\thangup-button\tei\tLeave (Ctrl+Shift+H)",
+        ]);
+        assert_eq!(play.step("pass"), ["buttons\t501"]);
+        // From here on they are read, not looked for, and the window is searched with every look again.
+        assert_eq!(play.steps(&["pass"; 5]), ["search\t501"]);
+        assert_eq!(after(&mut play, &["mute"]), ["press\t115\ttoggle"]);
+        // The next time they are missed, the sixty seconds begin anew, and what changed meanwhile is said then.
+        play.step("gone\t111\t112\t113\t114\t115\t116\t117");
+        assert_eq!(outs(&play.steps(&["pass"; 140])), [] as [&str; 0]);
+        play.steps(&[
+            "element\t215\t501\tbutton\tmicrophone-button\tet\tUnmute mic (Ctrl+Shift+M)",
+            "element\t217\t501\tbutton\thangup-button\tei\tLeave (Ctrl+Shift+H)",
+        ]);
+        let unmuted = said(
+            TITLE,
+            ["Unmute mic (Ctrl+Shift+M)", "", "", "", ""],
+            [true, false, false, false, false, false, true],
+        );
+        assert_eq!(play.step("pass"), ["buttons\t501", &unmuted]);
+    }
+
+    #[test]
+    fn a_window_that_never_was_the_meeting_is_not_kept() {
+        // It has some of the seven buttons, but no hang-up button: the screen before a meeting is joined, or the
+        // bar of Teams while the screen is shared.
+        let mut play = Play::default();
+        play.steps(&[
+            "procs\t100",
+            "window\t501\t100\tWeekly sync | Microsoft Teams",
+            "element\t15\t501\tbutton\tmicrophone-button\tei\tMute mic",
+            "element\t16\t501\tbutton\tshare-button\tec\tShare",
+            "begin",
+        ]);
+        assert_eq!(play.step("pass"), ["search\t501", NOT_IN_A_MEETING]);
+        assert!(play.bridge.as_ref().unwrap().window.is_none());
+        assert_eq!(
+            after(&mut play, &["share"]),
+            ["out\t{\"type\":\"log\",\"msg\":\"no \\u0027share\\u0027 button in the meeting window\"}"]
+        );
+        // It is searched like any window without a meeting, and never read.
+        play.pc.reads = 0;
+        assert_eq!(passes_with_a_search(&mut play, 150).len(), 18);
+        assert_eq!(play.pc.reads, 150);
+        assert!(play.bridge.as_ref().unwrap().window.is_none());
+    }
+
+    #[test]
+    fn the_bridges_own_reaction_and_hand_do_not_end_the_meeting() {
+        // As Teams was seen to be: while the reactions menu or the share tray is open, the window has nothing but
+        // what is in those. The script says "not in a meeting" each time, and nothing more for 30 seconds.
+        let did = played("the-buttons-leave-while-a-menu-is-open");
+        assert_eq!(
+            outs(&did),
+            [
+                seen_meeting(false),
+                // The hand, once the buttons are back. The reaction before it left nothing to say.
+                seen_meeting(true),
+            ]
+        );
+        assert_eq!(
+            presses(&did),
+            [
+                "press\t13\texpand",
+                "press\t22\tinvoke",
+                "press\t13\texpand",
+                "press\t26\tinvoke",
+                "press\t16\texpand",
+                // The buttons that the bridge has still answer in this session, while they are not to be found.
+                "press\t15\tinvoke",
+                "press\t15\tinvoke",
+            ]
+        );
+        let (_, steps) = sessions()
+            .into_iter()
+            .find(|(name, _)| *name == "the-buttons-leave-while-a-menu-is-open")
+            .unwrap();
+        let theirs: Vec<String> = steps.into_iter().flat_map(|(_, did)| did).collect();
+        assert_eq!(
+            outs(&theirs)
+                .iter()
+                .filter(|said| **said == NOT_IN_A_MEETING)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_reaction_or_the_hand_in_a_window_whose_buttons_are_gone_meanwhile_is_pressed() {
+        // The same, but the buttons that the bridge has are of no use once the menu is open: they are new ones when
+        // they come back, as in the stand-in page.
+        let mut play = Play::default();
+        play.steps(&[
+            "procs\t100",
+            &format!("window\t501\t100\t{MEETING}"),
+            "element\t13\t501\tbutton\treaction-menu-button\tec\tReact",
+            "element\t15\t501\tbutton\tmicrophone-button\tei\tUnmute mic",
+            "element\t17\t501\tbutton\thangup-button\tei\tLeave",
+            "element\t21\t501\tbutton\tlike-button\teih\tLike",
+            "element\t26\t501\tbutton\traisehands-button\teih\tRaise",
+            "element\t113\t501\tbutton\treaction-menu-button\tech\tReact",
+            "element\t115\t501\tbutton\tmicrophone-button\teih\tUnmute mic",
+            "element\t117\t501\tbutton\thangup-button\teih\tLeave",
+            "on\t13\t300\tgone\t13\t15\t17",
+            "on\t13\t300\tshown\t1\t21\t26",
+            "on\t26\t0\tflip\t26\tRaise\tLower",
+            "on\t26\t0\tshown\t0\t21\t26",
+            "on\t26\t900\tshown\t1\t113\t115\t117",
+            "begin",
+            "pass",
+        ]);
+        let did = after(&mut play, &["hand"]);
+        assert_eq!(presses(&did), ["press\t13\texpand", "press\t26\tinvoke"]);
+        assert_eq!(outs(&did), [] as [&str; 0]);
+        // Nothing is said until the buttons are back, and then that the hand is up.
+        let did = play.steps(&["pass"; 4]);
+        let said = outs(&did);
+        assert_eq!(said.len(), 1, "{did:?}");
+        assert!(
+            said[0].contains("\"isHandRaised\":true,") && said[0].contains("\"canLeave\":true,")
+        );
+        assert_eq!(after(&mut play, &["mute"]), ["press\t115\tinvoke"]);
     }
 
     // ---------- when it looks ----------
@@ -2168,23 +3117,106 @@ mod tests {
         assert_eq!(passes_with_a_search(&mut play, 6), [4]);
     }
 
-    #[test]
-    fn a_window_without_a_meeting_is_searched_when_it_is_new_renamed_or_thirty_seconds_later() {
+    /// A window of Teams without a meeting, on a PC where a search for the hang-up button takes so long.
+    fn without_a_meeting(search_takes: u64) -> Play {
         let mut play = Play::default();
+        play.pc.search_takes = Duration::from_millis(search_takes);
         play.steps(&[
             "procs\t100",
             "window\t401\t100\tChat | Microsoft Teams",
             "begin",
         ]);
-        // 75 passes are 30 seconds.
-        assert_eq!(passes_with_a_search(&mut play, 160), [0, 75, 150]);
-        play.step("title\t401\tCalendar | Microsoft Teams");
-        assert_eq!(play.step("pass"), ["search\t401"]);
-        play.step("title\t401\tCALENDAR | MICROSOFT TEAMS");
-        assert!(play.step("pass").is_empty());
-        play.step("window\t402\t100\tSettings");
-        assert_eq!(play.step("pass"), ["search\t402"]);
-        assert!(play.step("pass").is_empty());
+        play
+    }
+
+    #[test]
+    fn a_window_without_a_meeting_is_left_alone_for_fifty_times_as_long_as_its_search_took() {
+        let wait = |ms| search_again_after(Duration::from_millis(ms)).as_millis();
+        // No sooner than after 3 seconds,
+        assert_eq!([wait(0), wait(1), wait(35), wait(60)], [3000; 4]);
+        // 50 times as long in between,
+        assert_eq!(
+            [wait(61), wait(100), wait(400), wait(599)],
+            [3050, 5000, 20_000, 29_950]
+        );
+        // and no later than after 30.
+        assert_eq!([wait(600), wait(601), wait(10_000)], [30_000; 3]);
+        assert_eq!(search_again_after(Duration::MAX).as_millis(), 30_000);
+    }
+
+    #[test]
+    fn a_window_without_a_meeting_is_searched_again_three_to_thirty_seconds_later() {
+        // A pass is 400 ms, and the window is searched with the first pass after its time. The time counts from
+        // each search, and by how long that one took.
+        for (search_takes, passes) in [
+            // 3 seconds, as for the windows of Teams that were measured (35 and 40 ms).
+            (0, vec![0, 8, 16, 24]),
+            (40, vec![0, 8, 16, 24]),
+            // 5 and 20 seconds.
+            (100, vec![0, 13, 26]),
+            (400, vec![0, 50, 100]),
+            // 30 seconds, as in the script.
+            (600, vec![0, 75, 150]),
+            (5000, vec![0, 75, 150]),
+        ] {
+            let mut play = without_a_meeting(search_takes);
+            let searched = passes_with_a_search(&mut play, passes[passes.len() - 1] + 1);
+            assert_eq!(searched, passes, "{search_takes} ms");
+        }
+        // A search that took longer makes the next one wait longer.
+        let mut play = without_a_meeting(0);
+        assert_eq!(passes_with_a_search(&mut play, 8), [0]);
+        play.pc.search_takes = Duration::from_millis(100);
+        assert_eq!(passes_with_a_search(&mut play, 30), [0, 13, 26]);
+    }
+
+    #[test]
+    fn a_window_without_a_meeting_is_searched_at_once_when_it_is_new_or_renamed() {
+        // However long it is left alone otherwise.
+        for search_takes in [0, 600] {
+            let mut play = without_a_meeting(search_takes);
+            assert_eq!(play.step("pass"), ["search\t401", NOT_IN_A_MEETING]);
+            assert!(play.step("pass").is_empty());
+            play.step("title\t401\tCalendar | Microsoft Teams");
+            assert_eq!(play.step("pass"), ["search\t401"]);
+            play.step("title\t401\tCALENDAR | MICROSOFT TEAMS");
+            assert!(play.step("pass").is_empty());
+            play.step("window\t402\t100\tSettings");
+            assert_eq!(play.step("pass"), ["search\t402"]);
+            assert!(play.step("pass").is_empty());
+        }
+    }
+
+    #[test]
+    fn a_meeting_that_is_joined_in_a_window_that_was_searched_shows_three_seconds_later() {
+        // The screen before a meeting is joined is the meeting's own window, and was searched without a hang-up
+        // button. With the script's 30 seconds it took that long for nearly every meeting to show.
+        let joined = |search_takes| {
+            let mut play = Play::default();
+            play.pc.search_takes = Duration::from_millis(search_takes);
+            play.steps(&[
+                "procs\t100",
+                "window\t501\t100\tWeekly sync | Microsoft Teams",
+                "element\t51\t501\tbutton\tprejoin-join-button\tei\tJoin now",
+                "begin",
+                "pass",
+                "pass",
+                "gone\t51",
+                "element\t15\t501\tbutton\tmicrophone-button\tei\tUnmute mic",
+                "element\t17\t501\tbutton\thangup-button\tei\tLeave",
+            ]);
+            (1..200)
+                .find(|_| {
+                    outs(&play.step("pass"))
+                        .iter()
+                        .any(|said| said.contains("\"inMeeting\":true"))
+                })
+                .unwrap()
+        };
+        // It was searched 800 ms before it was joined.
+        assert_eq!(joined(0), 7);
+        assert_eq!(joined(40), 7);
+        assert_eq!(joined(600), 74);
     }
 
     #[test]
@@ -2401,11 +3433,13 @@ mod tests {
     }
 
     /// This PC, but of the windows of Teams only those of the programs that the test started: Edge can have others.
-    /// What is said is kept. With a `clock` the time is the one it shows, and waiting only moves it on.
+    /// What is said is kept: in `said` until a test takes it from there, and in `all` for good. With a `clock` the
+    /// time is the one it shows, and waiting only moves it on.
     struct Ours {
         pc: WindowsPc,
         pids: Vec<u32>,
         said: Vec<String>,
+        all: Vec<String>,
         clock: Option<Duration>,
     }
 
@@ -2414,6 +3448,7 @@ mod tests {
 
         fn say(&mut self, line: &str) {
             self.said.push(line.into());
+            self.all.push(line.into());
         }
         fn now(&mut self) -> Duration {
             self.clock.unwrap_or_else(|| self.pc.now())
@@ -2432,7 +3467,7 @@ mod tests {
         fn title(&mut self, window: isize) -> Result<String, Unread> {
             self.pc.title(window)
         }
-        fn has_hang_up(&mut self, window: isize) -> Result<bool, Failure> {
+        fn has_hang_up(&mut self, window: isize) -> Result<(bool, Duration), Failure> {
             self.pc.has_hang_up(window)
         }
         fn buttons(&mut self, window: isize) -> Result<Vec<(String, Self::Button)>, Failure> {
@@ -2444,10 +3479,19 @@ mod tests {
         fn invoke(&mut self, button: &Self::Button) -> Option<Result<(), Failure>> {
             self.pc.invoke(button)
         }
-        fn toggle(&mut self, button: &Self::Button) -> Result<(), Failure> {
+        fn toggle(&mut self, button: &Self::Button) -> Option<Result<(), Failure>> {
             self.pc.toggle(button)
         }
-        fn choices(&mut self, window: isize) -> Result<Vec<(String, Self::Button)>, Failure> {
+        fn opened(&mut self, button: &Self::Button) -> Option<Result<Opened, Failure>> {
+            self.pc.opened(button)
+        }
+        fn open(&mut self, button: &Self::Button, open: bool) -> Result<(), Failure> {
+            self.pc.open(button, open)
+        }
+        fn choices(
+            &mut self,
+            window: isize,
+        ) -> Result<Vec<(String, String, Self::Button)>, Failure> {
             self.pc.choices(window)
         }
         fn megabytes(&mut self) -> u64 {
@@ -2482,11 +3526,11 @@ mod tests {
         }
     }
 
-    /// A program that a test started. It is ended when the test is over, also a test that fails, and the profile that
-    /// Edge had is deleted.
+    /// A program that a test started. It is ended when the test is over, also a test that fails, and the folder that
+    /// was made for it is deleted: the profile that Edge had, or where the script was.
     struct Started {
         program: std::process::Child,
-        profile: Option<std::path::PathBuf>,
+        folder: Option<std::path::PathBuf>,
     }
 
     impl Drop for Started {
@@ -2494,12 +3538,12 @@ mod tests {
             // It can have ended already.
             let _ = self.program.kill();
             let _ = self.program.wait();
-            let Some(profile) = &self.profile else {
+            let Some(folder) = &self.folder else {
                 return;
             };
             // Edge's other processes let go of the profile a moment later.
             for _ in 0..50 {
-                if std::fs::remove_dir_all(profile).is_ok() || !profile.exists() {
+                if std::fs::remove_dir_all(folder).is_ok() || !folder.exists() {
                     break;
                 }
                 thread::sleep(Duration::from_millis(100));
@@ -2508,9 +3552,9 @@ mod tests {
     }
 
     /// A stand-in for a meeting, and the PC that sees only its windows. Teams shows its meeting with the same engine as
-    /// Edge, so a page in Edge with buttons of Teams' ids and names looks the same to UI Automation. It gets a profile
-    /// of its own.
-    fn stand_in() -> (Started, Ours) {
+    /// Edge, so a page in Edge with buttons of Teams' ids and names looks the same to UI Automation:
+    /// testdata/teams-stand-in.html, with `query` at the end of its address. It gets a profile of its own.
+    fn stand_in(query: &str) -> (Started, Ours) {
         let edge = [
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -2524,14 +3568,14 @@ mod tests {
             std::env::temp_dir().join(format!("edge-native-teams-stand-in-{}", std::process::id()));
         let program = std::process::Command::new(edge)
             .arg(format!(
-                "--app=file:///{}",
+                "--app=file:///{}{query}",
                 page.to_str().unwrap().replace('\\', "/")
             ))
             .arg(format!("--user-data-dir={}", profile.display()))
             .args([
                 "--no-first-run",
                 "--no-default-browser-check",
-                "--window-size=900,300",
+                "--window-size=1200,300",
             ])
             // Without this Edge only begins to tell UI Automation about the page when it is first asked, and that
             // first search finds nothing.
@@ -2540,7 +3584,7 @@ mod tests {
             .unwrap();
         let browser = Started {
             program,
-            profile: Some(profile),
+            folder: Some(profile),
         };
 
         // SAFETY: a plain call.
@@ -2549,6 +3593,7 @@ mod tests {
             pc: WindowsPc::new("msedge".into()).unwrap(),
             pids: vec![browser.program.id()],
             said: Vec::new(),
+            all: Vec::new(),
             clock: None,
         };
         (browser, pc)
@@ -2573,7 +3618,7 @@ mod tests {
             .unwrap();
         let program = Started {
             program,
-            profile: None,
+            folder: None,
         };
         pc.pids.push(program.program.id());
         let from = Instant::now();
@@ -2593,38 +3638,140 @@ mod tests {
         }
     }
 
+    /// The ids of what was clicked in the stand-in's page, in the order of the clicks: the page writes them down in
+    /// the name of a button of its own. None while the page does not say.
+    fn clicked(pc: &mut Ours, window: isize) -> Option<Vec<String>> {
+        let (_, record, _) = pc
+            .pc
+            .choices(window)
+            .ok()?
+            .into_iter()
+            .find(|(id, _, _)| id == "stand-in-record")?;
+        let clicked = record.strip_prefix("Clicked:")?;
+        Some(
+            clicked
+                .trim_end_matches('.')
+                .split_whitespace()
+                .map(String::from)
+                .collect(),
+        )
+    }
+
+    /// Something in the stand-in's window that is a button or a menu item, by its id.
+    fn in_window(pc: &mut Ours, window: isize, id: &str) -> Option<IUIAutomationElement> {
+        let choices = pc.pc.choices(window).ok()?;
+        choices
+            .into_iter()
+            .find(|(its, _, _)| its == id)
+            .map(|(_, _, choice)| choice)
+    }
+
+    /// Which of the three ways to press it a button takes: as a button, as a switch, by opening and closing it.
+    fn ways(button: &IUIAutomationElement) -> [bool; 3] {
+        [
+            matches!(
+                way::<IUIAutomationInvokePattern>(button, UIA_InvokePatternId),
+                Ok(Some(_))
+            ),
+            matches!(
+                way::<IUIAutomationTogglePattern>(button, UIA_TogglePatternId),
+                Ok(Some(_))
+            ),
+            matches!(
+                way::<IUIAutomationExpandCollapsePattern>(button, UIA_ExpandCollapsePatternId),
+                Ok(Some(_))
+            ),
+        ]
+    }
+
+    const AS_A_BUTTON: [bool; 3] = [true, false, false];
+    const AS_A_SWITCH: [bool; 3] = [false, true, false];
+    const BY_OPENING: [bool; 3] = [false, false, true];
+
+    /// Passes for so long, and hands back what the bridge said in that time.
+    fn passes_for(
+        bridge: &mut Bridge<IUIAutomationElement>,
+        pc: &mut Ours,
+        time: Duration,
+    ) -> Vec<String> {
+        let from = Instant::now();
+        while from.elapsed() < time {
+            bridge.pass(pc);
+            thread::sleep(PASS_EVERY);
+        }
+        std::mem::take(&mut pc.said)
+    }
+
+    /// Passes until `is` is true of the PC. What the bridge said meanwhile stays in `pc.said`.
+    fn passes_until(
+        bridge: &mut Bridge<IUIAutomationElement>,
+        pc: &mut Ours,
+        what: &str,
+        mut is: impl FnMut(&mut Ours) -> bool,
+    ) {
+        let from = Instant::now();
+        while !is(pc) {
+            assert!(from.elapsed() < Duration::from_secs(30), "{what}");
+            bridge.pass(pc);
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The line for the stand-in's meeting: its five names that are said, and whether the hand is up. The button for
+    /// the hand is in the window when it has a name.
+    fn stand_in_line(
+        title: &str,
+        [mic, cam, hand, share, chat]: [&str; 5],
+        hand_raised: bool,
+    ) -> String {
+        let mut seen = seen(mic, cam, hand, share, chat);
+        seen[Key::Leave as usize].0 = "Leave".into();
+        meeting_line(&format!("{title} | Microsoft Teams"), &seen, hand_raised)
+    }
+
     #[test]
     #[ignore = "opens a stand-in for a meeting in Microsoft Edge and a look-alike of it in PowerShell, and presses the stand-in's buttons. Keep off the keyboard and the mouse meanwhile"]
     fn teams_live_a_stand_in_meeting_is_read_and_its_buttons_are_pressed() {
         use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
         // SAFETY: a plain call.
         let in_front = || unsafe { GetForegroundWindow() }.0 as isize;
+        const NAMES: [&str; 5] = ["Unmute mic", "Turn camera on", "", "Share", "Chat"];
 
-        let (_browser, mut pc) = stand_in();
+        let (_browser, mut pc) = stand_in("");
         let mut bridge = Bridge::start(&mut pc);
-        let found = until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Mute mic"]);
-        // With the "&" of its title: the script says "Stand-in QA".
-        assert_eq!(
-            found,
-            meeting_line(
-                "Stand-in Q&A | Microsoft Teams",
-                &[
-                    (MIC.into(), true),
-                    (CAM.into(), true),
-                    (HAND.into(), true),
-                    ("React".into(), true),
-                    (CHAT.into(), true),
-                    (SHARE.into(), false),
-                    ("Leave (Ctrl+Shift+H)".into(), true),
-                ]
-            )
-        );
+        let found = until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Unmute mic"]);
+        // With the "&" of its title: the script says "Stand-in QA". The hand is not in the window, and can be
+        // raised because the reactions menu can be opened.
+        assert_eq!(found, stand_in_line("Stand-in Q&A", NAMES, false));
+        assert!(found.contains("\"canToggleHand\":true,\"canReact\":true,"));
         let meeting = bridge.window.unwrap();
+        // The page has its buttons as Teams was seen to have them: these are the ways each can be pressed.
+        let takes = |bridge: &Bridge<IUIAutomationElement>| {
+            bridge
+                .buttons
+                .clone()
+                .map(|button| button.as_ref().map(ways))
+        };
+        assert_eq!(
+            takes(&bridge),
+            [
+                Some(AS_A_BUTTON),
+                Some(AS_A_BUTTON),
+                None,
+                Some(BY_OPENING),
+                Some(BY_OPENING),
+                Some(BY_OPENING),
+                Some(AS_A_BUTTON),
+            ]
+        );
 
         // Another program's window comes in front of the meeting, and has the focus. It has a hang-up button and a
         // microphone of Teams' ids: were it Teams', it would be the meeting from the next look on.
         let (_other, look_alike) = look_alike(&mut pc);
-        assert_eq!(pc.pc.has_hang_up(look_alike), Ok(true));
+        assert_eq!(
+            pc.pc.has_hang_up(look_alike).map(|(found, _)| found),
+            Ok(true)
+        );
         let first = desktop_windows()
             .into_iter()
             .find(|window| [meeting, look_alike].contains(window));
@@ -2647,27 +3794,119 @@ mod tests {
         assert!(pc.said.is_empty(), "{:?}", pc.said);
         assert_eq!(in_front(), look_alike);
 
-        // The microphone is a switch to UI Automation, the others are buttons.
+        // The microphone and the camera are pressed as buttons.
         for (line, said) in [
-            ("mute", "\"isMuted\":true"),
+            ("mute", "\"isMuted\":false"),
             // The stand-in makes its buttons anew at this press: the ones the bridge has are gone, and it finds the
             // new ones.
             ("video", "\"isVideoOn\":true"),
-            ("hand", "\"isHandRaised\":true"),
-            ("chat", "\"hasUnreadMessages\":true"),
-            ("MUTE", "\"isMuted\":false"),
-            ("react like", "\"title\":\"Like sent\""),
-            ("react applause", "\"title\":\"Applause sent\""),
-            // A disabled button takes no press, and is not tried as a switch after that.
-            (
-                "share",
-                "couldn\\u0027t press \\u0027share\\u0027: The operation is not allowed on a nonenabled element.\"",
-            ),
+            ("MUTE", "\"isMuted\":true"),
             ("react", "command \\u0027react\\u0027 failed"),
         ] {
             bridge.line(&mut pc, line);
             until_said(&mut bridge, &mut pc, &[said]);
         }
+
+        // Chat can only be opened and closed. Nothing in its name says which it is: the page shows a button of its
+        // own while it is open.
+        let chat_is = |pc: &mut Ours, is: Opened| {
+            in_window(pc, meeting, "chat-button")
+                .is_some_and(|chat| pc.pc.opened(&chat) == Some(Ok(is)))
+        };
+        assert!(chat_is(&mut pc, Opened::Collapsed));
+        bridge.line(&mut pc, "chat");
+        passes_until(&mut bridge, &mut pc, "chat did not open", |pc| {
+            in_window(pc, meeting, "stand-in-send").is_some() && chat_is(pc, Opened::Expanded)
+        });
+        bridge.line(&mut pc, "chat");
+        passes_until(&mut bridge, &mut pc, "chat did not close", |pc| {
+            in_window(pc, meeting, "stand-in-send").is_none() && chat_is(pc, Opened::Collapsed)
+        });
+        assert!(pc.said.is_empty(), "{:?}", pc.said);
+
+        // A reaction: the menu is opened, which can only be opened and closed too, and the reaction is found in it
+        // by its id. "Love" is not named "Heart". While the menu is open, and for a moment after, the window has no
+        // hang-up button: nothing is said of that.
+        for (line, id) in [
+            ("react like", "like-button"),
+            ("react love", "heart-button"),
+        ] {
+            let before = clicked(&mut pc, meeting).unwrap();
+            bridge.line(&mut pc, line);
+            assert_eq!(
+                clicked(&mut pc, meeting).unwrap()[before.len()..],
+                ["reaction-menu-button", id]
+            );
+            assert_eq!(
+                pc.pc.has_hang_up(meeting).map(|(found, _)| found),
+                Ok(false)
+            );
+            let said = passes_for(&mut bridge, &mut pc, Duration::from_secs(3));
+            assert!(said.is_empty(), "{said:?}");
+            assert_eq!(pc.pc.has_hang_up(meeting).map(|(found, _)| found), Ok(true));
+        }
+
+        // The hand is in the reactions menu. What the bridge pressed is all that says whether it is up.
+        for raised in [true, false] {
+            let before = clicked(&mut pc, meeting).unwrap();
+            bridge.line(&mut pc, "hand");
+            assert_eq!(
+                clicked(&mut pc, meeting).unwrap()[before.len()..],
+                ["reaction-menu-button", "raisehands-button"]
+            );
+            let said = until_said(&mut bridge, &mut pc, &["\"isHandRaised\""]);
+            assert_eq!(
+                said,
+                stand_in_line(
+                    "Stand-in Q&A",
+                    ["Unmute mic", "Turn camera off", "", "Share", "Chat"],
+                    raised
+                )
+            );
+        }
+
+        // The share tray: while it is open the window has none of the seven buttons, and stays the meeting.
+        for last in [false, true] {
+            bridge.line(&mut pc, "share");
+            passes_until(&mut bridge, &mut pc, "the share tray did not open", |pc| {
+                in_window(pc, meeting, "stand-in-screen").is_some()
+            });
+            let said = passes_for(&mut bridge, &mut pc, Duration::from_secs(3));
+            assert!(said.is_empty(), "{said:?}");
+            assert_eq!(bridge.window, Some(meeting));
+            assert_eq!(
+                pc.pc.has_hang_up(meeting).map(|(found, _)| found),
+                Ok(false)
+            );
+            // A press of a button that is not there fails, and says so.
+            bridge.line(&mut pc, "mute");
+            assert_eq!(
+                std::mem::take(&mut pc.said),
+                [log_line("no 'mute' button in the meeting window")]
+            );
+            // The screen is chosen in the tray, as the user does it: the toolbar is back, and says that the screen
+            // is shared.
+            let screen = in_window(&mut pc, meeting, "stand-in-screen").unwrap();
+            assert_eq!(press_it(&mut pc.pc, &screen), Ok(()));
+            until_said(
+                &mut bridge,
+                &mut pc,
+                &["\"isSharing\":true", "Stop sharing"],
+            );
+            // While the screen is shared, the hang-up button can only be opened and closed.
+            assert_eq!(takes(&bridge)[Key::Leave as usize], Some(BY_OPENING));
+            if !last {
+                // "Stop sharing" is the share button, pressed by opening it.
+                bridge.line(&mut pc, "share");
+                until_said(&mut bridge, &mut pc, &["\"isSharing\":false"]);
+                // The hang-up button is a plain button again, a moment after that was said.
+                passes_until(&mut bridge, &mut pc, "the hang-up button", |pc| {
+                    in_window(pc, meeting, HANG_UP_ID).map(|leave| ways(&leave))
+                        == Some(AS_A_BUTTON)
+                });
+            }
+        }
+
         // What is in front after a press is not the bridge's to say. Here it was the stand-in, from the first press
         // on, with the script as well: Edge brings its window to the front when something in it is pressed through
         // UI Automation. Whether Teams does is not known here. No third window came to the front.
@@ -2677,7 +3916,7 @@ mod tests {
         let title = |pc: &mut Ours, window| pc.pc.title(window);
         assert_eq!(
             title(&mut pc, meeting).as_deref(),
-            Ok("Applause sent | Microsoft Teams")
+            Ok("Stand-in Q&A | Microsoft Teams")
         );
         assert_eq!(title(&mut pc, look_alike).as_deref(), Ok(LOOK_ALIKE));
 
@@ -2693,14 +3932,277 @@ mod tests {
             thread::sleep(Duration::from_millis(100));
         }
         assert_eq!(title(&mut pc, look_alike).as_deref(), Ok(LOOK_ALIKE));
+        // From when the meeting was found, "not in a meeting" was said once: now.
+        let not_in_a_meeting = pc
+            .all
+            .iter()
+            .skip_while(|said| !said.contains("\"inMeeting\":true"))
+            .filter(|said| *said == NOT_IN_MEETING);
+        assert_eq!(not_in_a_meeting.count(), 1, "{:?}", pc.all);
+        // And these were all the clicks in the page, in this order. None was on one of the buttons that are not the
+        // bridge's: Settings and more, the audio and video options, People, Copilot, Meeting controls, More and
+        // More options.
+        assert_eq!(
+            clicked(&mut pc, meeting).unwrap(),
+            [
+                "microphone-button",
+                "video-button",
+                "microphone-button",
+                "chat-button",
+                "chat-button",
+                "reaction-menu-button",
+                "like-button",
+                "reaction-menu-button",
+                "heart-button",
+                "reaction-menu-button",
+                "raisehands-button",
+                "reaction-menu-button",
+                "raisehands-button",
+                "share-button",
+                "stand-in-screen",
+                "share-button",
+                "share-button",
+                "stand-in-screen",
+                "hangup-button",
+            ]
+        );
+    }
+
+    #[test]
+    #[ignore = "opens a stand-in for a meeting as Teams had it before in Microsoft Edge, and presses its buttons"]
+    fn teams_live_a_hand_in_the_toolbar_is_pressed_as_a_switch_and_a_disabled_button_is_not() {
+        let (_browser, mut pc) = stand_in("?older");
+        let mut bridge = Bridge::start(&mut pc);
+        let found = until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Unmute mic"]);
+        let mut seen = seen("Unmute mic", "Turn camera on", "Raise", "Share", "Chat");
+        seen[Key::Leave as usize].0 = "Leave".into();
+        seen[Key::Share as usize].1 = false;
+        seen[Key::Chat as usize].1 = false;
+        assert_eq!(found, line_of("Stand-in Q&A | Microsoft Teams", &seen));
+        let meeting = bridge.window.unwrap();
+        // The hand is a button of the window here, and a switch to UI Automation. Share is a plain button.
+        let takes = |key: Key| bridge.buttons[key as usize].as_ref().map(ways);
+        assert_eq!(takes(Key::Hand), Some(AS_A_SWITCH));
+        assert_eq!(takes(Key::Share), Some(AS_A_BUTTON));
+        assert_eq!(takes(Key::Chat), Some(BY_OPENING));
+        for (line, said) in [
+            // Its name says whether it is up.
+            ("hand", "\"isHandRaised\":true"),
+            ("mute", "\"isMuted\":false"),
+            ("HAND", "\"isHandRaised\":false"),
+            // A disabled button takes no press in the one way it has.
+            (
+                "share",
+                "couldn\\u0027t press \\u0027share\\u0027: The operation is not allowed on a nonenabled element.\"",
+            ),
+            // Nor does a disabled one that can only be opened. Of that one Edge says that it is not there any more
+            // ("The target element corresponds to UI that is no longer available"): the words are Edge's to choose.
+            ("chat", "couldn\\u0027t press \\u0027chat\\u0027: "),
+        ] {
+            bridge.line(&mut pc, line);
+            until_said(&mut bridge, &mut pc, &[said]);
+        }
+        assert_eq!(
+            clicked(&mut pc, meeting).unwrap(),
+            [
+                "raisehands-button",
+                "microphone-button",
+                "raisehands-button"
+            ]
+        );
+    }
+
+    /// teams-uia.ps1 as the helper runs it, but for the one place where it asks for the processes called ms-teams:
+    /// there it is given the stand-in's. What it says comes line by line.
+    fn script_for(pid: u32) -> (Started, std::process::ChildStdin, mpsc::Receiver<String>) {
+        use std::os::windows::process::CommandExt;
+        use std::process::Stdio;
+
+        const TEAMS: &str = "(Get-Process ms-teams -ErrorAction SilentlyContinue).Id";
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../teams-edge/helper/teams-uia.ps1");
+        let source = std::fs::read_to_string(source).unwrap();
+        assert_eq!(source.matches(TEAMS).count(), 1);
+        let folder =
+            std::env::temp_dir().join(format!("edge-native-teams-script-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let script = folder.join("teams-uia.ps1");
+        std::fs::write(&script, source.replace(TEAMS, &pid.to_string())).unwrap();
+        let mut program = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(script)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            // CREATE_NO_WINDOW: it comes without a console.
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .unwrap();
+        let stdin = program.stdin.take().unwrap();
+        let stdout = io::BufReader::new(program.stdout.take().unwrap());
+        let (to_test, lines) = mpsc::channel();
+        thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                if to_test.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let program = Started {
+            program,
+            folder: Some(folder),
+        };
+        (program, stdin, lines)
+    }
+
+    #[test]
+    #[ignore = "opens a stand-in for a meeting in Microsoft Edge and has the script press its buttons, for three minutes"]
+    fn teams_live_the_script_presses_the_stand_ins_buttons_too() {
+        use std::io::Write;
+
+        let (browser, mut pc) = stand_in("");
+        let (_script, mut stdin, lines) = script_for(browser.program.id());
+        let mut heard: Vec<String> = Vec::new();
+        // Waits for a line of the script with all of `parts` in it.
+        let mut hear = |parts: &[&str]| -> String {
+            let from = Instant::now();
+            loop {
+                let wait = Duration::from_secs(60).saturating_sub(from.elapsed());
+                let line = lines
+                    .recv_timeout(wait)
+                    .unwrap_or_else(|_| panic!("the script did not say {parts:?}, but {heard:?}"));
+                heard.push(line.clone());
+                if parts.iter().all(|part| line.contains(part)) {
+                    return line;
+                }
+            }
+        };
+        let mut tell = |line: &str| writeln!(stdin, "{line}").unwrap();
+        // Waits until this is true of the stand-in's window.
+        let until = |pc: &mut Ours, what: &str, is: &dyn Fn(&mut Ours) -> bool| {
+            let from = Instant::now();
+            while !is(pc) {
+                assert!(from.elapsed() < Duration::from_secs(30), "{what}");
+                thread::sleep(Duration::from_millis(100));
+            }
+        };
+        const IN_A_MEETING: &str = "\"inMeeting\":true";
+
+        // Without the "&" of the title, which the script is not handed.
+        let found = hear(&[IN_A_MEETING, "Unmute mic"]);
+        assert_eq!(
+            found,
+            stand_in_line(
+                "Stand-in QA",
+                ["Unmute mic", "Turn camera on", "", "Share", "Chat"],
+                false
+            )
+        );
+        let meeting = pc.windows()[0];
+        assert_eq!(clicked(&mut pc, meeting).unwrap(), [] as [&str; 0]);
+
+        // Chat is opened and closed.
+        tell("chat");
+        until(&mut pc, "chat did not open", &|pc| {
+            in_window(pc, meeting, "stand-in-send").is_some()
+        });
+        let chat = in_window(&mut pc, meeting, "chat-button").unwrap();
+        until(&mut pc, "chat is not said to be open", &|pc| {
+            pc.pc.opened(&chat) == Some(Ok(Opened::Expanded))
+        });
+        tell("chat");
+        until(&mut pc, "chat did not close", &|pc| {
+            in_window(pc, meeting, "stand-in-send").is_none()
+                && pc.pc.opened(&chat) == Some(Ok(Opened::Collapsed))
+        });
+
+        // A reaction by its id, and the hand in the reactions menu. While that menu is open the window has no
+        // hang-up button, and the script says that there is no meeting: until it searches the window again, 30
+        // seconds later.
+        for (line, id) in [
+            ("react love", "heart-button"),
+            ("hand", "raisehands-button"),
+        ] {
+            let before = clicked(&mut pc, meeting).unwrap();
+            tell(line);
+            until(&mut pc, line, &|pc| {
+                clicked(pc, meeting)
+                    .is_some_and(|clicked| clicked[before.len()..] == ["reaction-menu-button", id])
+            });
+            hear(&[NOT_IN_MEETING]);
+            // It can't read the hand, and says it is down.
+            let back = hear(&[IN_A_MEETING]);
+            assert_eq!(
+                back,
+                stand_in_line(
+                    "Stand-in QA",
+                    ["Unmute mic", "Turn camera on", "", "Share", "Chat"],
+                    false
+                )
+            );
+        }
+
+        // The share tray is opened, and the same happens.
+        for last in [false, true] {
+            tell("share");
+            until(&mut pc, "the share tray did not open", &|pc| {
+                in_window(pc, meeting, "stand-in-screen").is_some()
+            });
+            hear(&[NOT_IN_MEETING]);
+            let screen = in_window(&mut pc, meeting, "stand-in-screen").unwrap();
+            assert_eq!(press_it(&mut pc.pc, &screen), Ok(()));
+            hear(&[IN_A_MEETING, "\"isSharing\":true", "Stop sharing"]);
+            if !last {
+                // "Stop sharing" is the share button, pressed by opening it.
+                tell("share");
+                hear(&[IN_A_MEETING, "\"isSharing\":false"]);
+            }
+        }
+
+        // While the screen is shared, the hang-up button can only be opened and closed.
+        let leave = in_window(&mut pc, meeting, HANG_UP_ID).unwrap();
+        assert_eq!(ways(&leave), BY_OPENING);
+        tell("leave");
+        hear(&[NOT_IN_MEETING]);
+        until(&mut pc, "the stand-in was not left", &|pc| {
+            pc.pc.title(meeting).as_deref() == Ok("Call ended | Microsoft Teams")
+        });
+        // The script's lines that say a failure: there was none.
+        let logged: Vec<&String> = heard
+            .iter()
+            .filter(|line| line.contains("\"log\""))
+            .collect();
+        assert_eq!(logged, [&log_line(STARTED)]);
+        assert_eq!(
+            clicked(&mut pc, meeting).unwrap(),
+            [
+                "chat-button",
+                "chat-button",
+                "reaction-menu-button",
+                "heart-button",
+                "reaction-menu-button",
+                "raisehands-button",
+                "share-button",
+                "stand-in-screen",
+                "share-button",
+                "share-button",
+                "stand-in-screen",
+                "hangup-button",
+            ]
+        );
     }
 
     #[test]
     #[ignore = "opens a window of Microsoft Edge with a stand-in for a meeting, and ends that Edge"]
     fn teams_live_a_meeting_window_that_closes_is_gone_with_the_next_pass() {
-        let (mut browser, mut pc) = stand_in();
+        let (mut browser, mut pc) = stand_in("");
         let mut bridge = Bridge::start(&mut pc);
-        until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Mute mic"]);
+        until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Unmute mic"]);
         let window = bridge.window.unwrap();
         // The clock stands still from here, so it is not time to look through the windows again.
         pc.clock = Some(pc.pc.now());
@@ -2725,9 +4227,9 @@ mod tests {
         // Here 20000 passes are 2 hours and 13 minutes of a meeting by the clock, which is moved on by hand: 4000
         // looks through the windows with a search for the hang-up button, and a press every 50 passes, after which
         // the seven buttons are looked for again. Every 100 passes the choices of the reactions are looked for too.
-        let (_browser, mut pc) = stand_in();
+        let (_browser, mut pc) = stand_in("");
         let mut bridge = Bridge::start(&mut pc);
-        until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Mute mic"]);
+        until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Unmute mic"]);
         let window = bridge.window.unwrap();
         pc.clock = Some(pc.pc.now());
         let mut weighed = Vec::new();

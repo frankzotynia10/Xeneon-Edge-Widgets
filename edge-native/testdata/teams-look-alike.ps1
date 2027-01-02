@@ -10,7 +10,7 @@ $form.Width = 500; $form.Height = 120
 $form.TopMost = $true
 $left = 10
 # UI Automation has a control's Name as its AutomationId, and its Text as its name.
-foreach ($button in @('microphone-button', 'Mute mic (Ctrl+Shift+M)'), @('hangup-button', 'Leave (Ctrl+Shift+H)')) {
+foreach ($button in @('microphone-button', 'Unmute mic'), @('hangup-button', 'Leave')) {
   $b = New-Object Windows.Forms.Button
   $b.Name = $button[0]; $b.Text = $button[1]
   $b.Left = $left; $b.Top = 10; $b.Width = 220; $left += 230

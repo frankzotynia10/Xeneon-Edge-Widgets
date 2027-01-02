@@ -9,9 +9,12 @@
 #   close <hwnd>                       it is gone, with all that is in it
 #   title <hwnd> <title>
 #   element <id> <hwnd> <button|menuitem|text> <automation id or -> <flags> <name>   something in a window, after what
-#                                      is there. Flags: e enabled, i can be invoked, t can be toggled, h not there yet
+#                                      is there. Flags: e enabled, i can be invoked, t can be toggled, h not there yet,
+#                                      and for what can be expanded and collapsed how far open it is: c collapsed,
+#                                      x expanded, p partly expanded, l a leaf, which takes neither
 #   name <id> <name>, flip <id> <name> <name>, enabled <id> <0|1>
 #   fails <id> <0|1>                   pressing it fails
+#   open <id> <c|x|p|l>                how far open it is now. Expanding it makes it x, collapsing it c
 #   shown <0|1|x> <id> ...             they are there or not (x: the other way round)
 #   gone <id> ...                      they are gone for good
 #   on <id> <ms> <what>                when it is pressed, that happens so much later
@@ -25,7 +28,7 @@
 #   out <line>                         a line to the helper
 #   search <hwnd>                      it looked through a window for the hang-up button
 #   buttons <hwnd>                     it looked through it for all seven buttons
-#   press <id> <invoke|toggle>
+#   press <id> <invoke|toggle|expand|collapse>
 #   exit
 #
 # template <what is on the PC>         a meeting, for the lines that follow. {title} and so on are given by each
@@ -36,15 +39,17 @@
 # session <name>, then what happens and what the script did
 template	procs	100
 template	window	501	100	{title}
-template	element	11	501	button	chat-button	ei	{chat}
+template	element	11	501	button	chat-button	ec	{chat}
 template	element	12	501	button	raisehands-button	ei	{hand}
-template	element	13	501	button	reaction-menu-button	ei	React
+template	element	13	501	button	reaction-menu-button	ec	React
 template	element	14	501	button	video-button	ei	{cam}
 template	element	15	501	button	microphone-button	et	{mic}
-template	element	16	501	button	share-button	ei	{share}
+template	element	16	501	button	share-button	ec	{share}
 template	element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 state	Weekly sync | Microsoft Teams	Mute mic (Ctrl+Shift+M)	Mute mic (Ctrl+Shift+M)	Mute mic (Ctrl+Shift+M)	Mute mic (Ctrl+Shift+M)	Mute mic (Ctrl+Shift+M)	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Mute mic (Ctrl+Shift+M)","hand":"Mute mic (Ctrl+Shift+M)","share":"Mute mic (Ctrl+Shift+M)","chat":"Mute mic (Ctrl+Shift+M)"}}
 state	Weekly sync | Microsoft Teams	Unmute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic (Ctrl+Shift+M)","cam":"Unmute mic (Ctrl+Shift+M)","hand":"Unmute mic (Ctrl+Shift+M)","share":"Unmute mic (Ctrl+Shift+M)","chat":"Unmute mic (Ctrl+Shift+M)"}}
+state	Weekly sync | Microsoft Teams	Mute mic	Mute mic	Mute mic	Mute mic	Mute mic	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic","cam":"Mute mic","hand":"Mute mic","share":"Mute mic","chat":"Mute mic"}}
+state	Weekly sync | Microsoft Teams	Unmute mic	Unmute mic	Unmute mic	Unmute mic	Unmute mic	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"Unmute mic","hand":"Unmute mic","share":"Unmute mic","chat":"Unmute mic"}}
 state	Weekly sync | Microsoft Teams	Unmute	Unmute	Unmute	Unmute	Unmute	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute","cam":"Unmute","hand":"Unmute","share":"Unmute","chat":"Unmute"}}
 state	Weekly sync | Microsoft Teams	unmute	unmute	unmute	unmute	unmute	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"unmute","cam":"unmute","hand":"unmute","share":"unmute","chat":"unmute"}}
 state	Weekly sync | Microsoft Teams	UNMUTE	UNMUTE	UNMUTE	UNMUTE	UNMUTE	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"UNMUTE","cam":"UNMUTE","hand":"UNMUTE","share":"UNMUTE","chat":"UNMUTE"}}
@@ -222,6 +227,33 @@ reaction	like	menuitem	Like	1
 reaction	like	menuitem	Like reaction	1
 reaction	like	menuitem	Send a Like	1
 reaction	like	menuitem	Not it	0
+reaction	love	button	Love	1
+reaction	love	button	LOVE	1
+reaction	love	button	love	1
+reaction	love	button	 Love	1
+reaction	love	button	Love 	0
+reaction	love	button	Love reaction	1
+reaction	love	button	Love reactions	1
+reaction	love	button	Love reaction, 3 people	1
+reaction	love	button	Love reaction, 12 people reacted	0
+reaction	love	button	LOVE REACTION	1
+reaction	love	button	Love  reaction	0
+reaction	love	button	Lovereaction	0
+reaction	love	button	Send Love	1
+reaction	love	button	Dislove	1
+reaction	love	button	React with Love	1
+reaction	love	button	A button that ends in Love	1
+reaction	love	button	A button that ends with Love	1
+reaction	love	button	Love!	0
+reaction	love	button	Love (1)	0
+reaction	love	button	Loves	0
+reaction	love	button		0
+reaction	love	button	React	0
+reaction	love	button	Love\u000a	0
+reaction	love	menuitem	Love	1
+reaction	love	menuitem	Love reaction	1
+reaction	love	menuitem	Send a Love	1
+reaction	love	menuitem	Not it	0
 reaction	love	button	Heart	1
 reaction	love	button	HEART	1
 reaction	love	button	heart	1
@@ -331,7 +363,7 @@ reaction	laugh	menuitem	Laugh reaction	1
 reaction	laugh	menuitem	Send a Laugh	1
 reaction	laugh	menuitem	Not it	0
 reaction	like	button	Heart	0
-reaction	love	button	Love	0
+reaction	love	button	Love	1
 reaction	love	button	Heart	1
 reaction	wow	button	Wow	0
 reaction	wow	button	Surprised	1
@@ -479,12 +511,12 @@ out	{"type":"meeting","inMeeting":false}
 pass
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -497,12 +529,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 pass
 search	501
 buttons	501
@@ -522,16 +559,12 @@ search	501
 line	leave
 pass
 press	17	invoke
-search	501
 out	{"type":"meeting","inMeeting":false}
 pass
 pass
 tick	30000
 pass
 search	401
-search	501
-close	501
-pass
 pass
 session	joining-in-a-window-that-was-searched
 procs	100
@@ -581,12 +614,12 @@ pass
 session	a-meeting-as-it-goes
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -599,12 +632,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -652,12 +690,12 @@ pass
 session	every-command
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -670,12 +708,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -700,12 +743,12 @@ search	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":true,"isHandRaised":true,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic (Ctrl+Shift+M)","cam":"Turn camera off (Ctrl+Shift+O)","hand":"Lower hand","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 line	chat
 pass
-press	11	invoke
+press	11	expand
 search	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":true,"isHandRaised":true,"isSharing":false,"hasUnreadMessages":true,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic (Ctrl+Shift+M)","cam":"Turn camera off (Ctrl+Shift+O)","hand":"Lower hand","share":"Share (Ctrl+Shift+E)","chat":"Chat, 2 unread messages"}}
 line	share
 pass
-press	16	invoke
+press	16	expand
 search	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":true,"isHandRaised":true,"isSharing":true,"hasUnreadMessages":true,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic (Ctrl+Shift+M)","cam":"Turn camera off (Ctrl+Shift+O)","hand":"Lower hand","share":"Stop sharing","chat":"Chat, 2 unread messages"}}
 line	mute
@@ -735,7 +778,7 @@ search	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":true,"isHandRaised":true,"isSharing":true,"hasUnreadMessages":true,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic (Ctrl+Shift+M)","cam":"Turn camera off (Ctrl+Shift+O)","hand":"Lower hand","share":"Stop sharing","chat":"Chat, 2 unread messages"}}
 line	\u0009share\u0009
 pass
-press	16	invoke
+press	16	collapse
 search	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":true,"isHandRaised":true,"isSharing":false,"hasUnreadMessages":true,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic (Ctrl+Shift+M)","cam":"Turn camera off (Ctrl+Shift+O)","hand":"Lower hand","share":"Share (Ctrl+Shift+E)","chat":"Chat, 2 unread messages"}}
 line	mute now
@@ -816,18 +859,17 @@ search	501
 line	leave
 pass
 press	17	invoke
-search	501
 out	{"type":"meeting","inMeeting":false}
 pass
 session	reactions
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -840,12 +882,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -854,48 +901,48 @@ buttons	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 line	react like
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 search	501
 pass
 line	react love
 pass
-press	13	invoke
+press	13	expand
 press	22	invoke
 search	501
 line	react applause
 pass
-press	13	invoke
+press	13	expand
 press	23	invoke
 search	501
 line	react wow
 pass
-press	13	invoke
+press	13	expand
 press	24	invoke
 search	501
 line	react laugh
 pass
-press	13	invoke
+press	13	expand
 press	25	invoke
 search	501
 line	REACT LIKE
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 search	501
 line	React Wow
 pass
-press	13	invoke
+press	13	expand
 press	24	invoke
 search	501
 line	react like and more
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 search	501
 line	\u0020react\u0020love\u0020
 pass
-press	13	invoke
+press	13	expand
 press	22	invoke
 search	501
 line	react
@@ -932,7 +979,7 @@ pass
 search	501
 line	react li\u212ae
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 search	501
 line	\u017fhare
@@ -942,16 +989,17 @@ pass
 session	a-reaction-that-comes-late-or-never
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
 on	13	2300	shown	1	21
+on	21	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -960,7 +1008,7 @@ buttons	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 line	react like
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 search	501
 pass
@@ -968,15 +1016,15 @@ shown	0	21
 on	21	0	shown	0	21
 line	react love
 pass
-press	13	invoke
-out	{"type":"log","msg":"reaction \\u0027Heart\\u0027 not found in the reactions menu"}
-press	13	invoke
+press	13	expand
+out	{"type":"log","msg":"reaction \\u0027Love\\u0027 not found in the reactions menu"}
+press	13	collapse
 search	501
 pass
 line	react like
 line	mute
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 press	15	toggle
 search	501
@@ -984,12 +1032,12 @@ pass
 session	a-reaction-among-other-buttons
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	31	501	button	-	ei	Like this message
 element	32	501	button	-	ei	Unlike
@@ -1004,49 +1052,50 @@ buttons	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 line	react like
 pass
-press	13	invoke
+press	13	expand
 press	32	invoke
 search	501
 gone	32
 line	react like
 pass
-press	13	invoke
+press	13	collapse
 press	34	invoke
 search	501
 fails	34	1
 line	react like
 pass
-press	13	invoke
+press	13	expand
 press	35	invoke
 search	501
 fails	35	1
 line	react like
 pass
-press	13	invoke
+press	13	collapse
 press	33	invoke
 search	501
 gone	33
 line	react like
 pass
-press	13	invoke
+press	13	expand
 out	{"type":"log","msg":"reaction \\u0027Like\\u0027 not found in the reactions menu"}
-press	13	invoke
+press	13	collapse
 search	501
 pass
 session	a-reaction-that-can-not-be-pressed
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	31	501	button	-	e	Like
-element	32	501	button	-	et	Like
+element	32	501	button	-	el	Like
 element	33	501	menuitem	-	i	Like
 element	34	501	text	-	ei	Like
+element	35	501	menuitem	-	c	Like
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1055,26 +1104,43 @@ buttons	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 line	react like
 pass
-press	13	invoke
+press	13	expand
 out	{"type":"log","msg":"reaction \\u0027Like\\u0027 not found in the reactions menu"}
-press	13	invoke
+press	13	collapse
+search	501
+enabled	35	1
+line	react like
+pass
+press	13	expand
+press	35	expand
+search	501
+line	react like
+pass
+press	13	collapse
+press	35	collapse
 search	501
 enabled	33	1
 line	react like
 pass
-press	13	invoke
+press	13	expand
 press	33	invoke
+search	501
+element	36	501	button	-	etx	Like
+line	react like
+pass
+press	13	collapse
+press	36	toggle
 search	501
 pass
 session	reacting-without-the-button
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 gone	13
 begin
@@ -1092,12 +1158,12 @@ pass
 session	reacting-when-the-menu-button-fails
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1110,12 +1176,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1125,19 +1196,19 @@ out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"is
 fails	13	1
 line	react like
 pass
-out	{"type":"log","msg":"couldn\\u0027t press \\u0027react\\u0027: Exception calling \\"Invoke\\" with \\"0\\" argument(s): \\"The operation is not allowed on a nonenabled element.\\""}
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027react\\u0027: Exception calling \\"Expand\\" with \\"0\\" argument(s): \\"The operation is not allowed on a nonenabled element.\\""}
 buttons	501
 search	501
 fails	13	0
 line	react like
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 search	501
 enabled	13	0
 line	react like
 pass
-out	{"type":"log","msg":"couldn\\u0027t press \\u0027react\\u0027: Exception calling \\"Invoke\\" with \\"0\\" argument(s): \\"The operation is not allowed on a nonenabled element.\\""}
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027react\\u0027: Exception calling \\"Expand\\" with \\"0\\" argument(s): \\"The operation is not allowed on a nonenabled element.\\""}
 buttons	501
 search	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":false,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
@@ -1145,12 +1216,12 @@ pass
 session	the-window-closes-in-the-middle-of-a-reaction
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 on	13	400	close	501
 begin
@@ -1161,7 +1232,7 @@ buttons	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 line	react like
 pass
-press	13	invoke
+press	13	expand
 out	{"type":"log","msg":"command \\u0027react like\\u0027 failed: Exception calling \\"FindAll\\" with \\"2\\" argument(s): \\"The target element corresponds to UI that is no longer available (for example, the parent window has closed).\\""}
 out	{"type":"meeting","inMeeting":false}
 pass
@@ -1169,12 +1240,12 @@ pass
 session	buttons-that-take-no-press
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1187,12 +1258,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 element	61	501	button	-	ei	Something else
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
@@ -1275,15 +1351,110 @@ out	{"type":"log","msg":"couldn\\u0027t press \\u0027share\\u0027: Exception cal
 buttons	501
 search	501
 pass
+session	buttons-that-open-and-close
+procs	100
+window	501	100	Call | Microsoft Teams
+element	11	501	button	chat-button	ec	Chat
+element	12	501	button	raisehands-button	el	Raise
+element	13	501	button	reaction-menu-button	ep	React
+element	14	501	button	video-button	eic	Turn camera on
+element	15	501	button	microphone-button	etc	Mute
+element	16	501	button	share-button	ex	Share
+element	17	501	button	hangup-button	eitx	Leave
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Call","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute","cam":"Turn camera on","hand":"Raise","share":"Share","chat":"Chat"}}
+line	chat
+pass
+press	11	expand
+search	501
+line	chat
+pass
+press	11	collapse
+search	501
+line	chat
+line	share
+pass
+press	11	expand
+press	16	collapse
+search	501
+line	share
+pass
+press	16	expand
+search	501
+line	hand
+pass
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027hand\\u0027: Unsupported Pattern."}
+buttons	501
+search	501
+line	react like
+pass
+press	13	expand
+out	{"type":"log","msg":"reaction \\u0027Like\\u0027 not found in the reactions menu"}
+press	13	collapse
+search	501
+line	video
+line	mute
+pass
+press	14	invoke
+press	15	toggle
+search	501
+open	11	p
+line	chat
+pass
+press	11	expand
+search	501
+open	11	l
+line	chat
+pass
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027chat\\u0027: Unsupported Pattern."}
+buttons	501
+search	501
+open	11	x
+enabled	11	0
+line	chat
+pass
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027chat\\u0027: Exception calling \\"Collapse\\" with \\"0\\" argument(s): \\"The operation is not allowed on a nonenabled element.\\""}
+buttons	501
+search	501
+out	{"type":"meeting","inMeeting":true,"title":"Call","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute","cam":"Turn camera on","hand":"Raise","share":"Share","chat":"Chat"}}
+enabled	11	1
+fails	11	1
+line	chat
+pass
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027chat\\u0027: Exception calling \\"Collapse\\" with \\"0\\" argument(s): \\"The operation is not allowed on a nonenabled element.\\""}
+buttons	501
+search	501
+out	{"type":"meeting","inMeeting":true,"title":"Call","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute","cam":"Turn camera on","hand":"Raise","share":"Share","chat":"Chat"}}
+fails	11	0
+line	chat
+pass
+press	11	collapse
+search	501
+gone	11
+line	chat
+pass
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027chat\\u0027: Exception calling \\"GetCurrentPattern\\" with \\"1\\" argument(s): \\"Unsupported Pattern.\\""}
+buttons	501
+search	501
+out	{"type":"meeting","inMeeting":true,"title":"Call","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute","cam":"Turn camera on","hand":"Raise","share":"Share","chat":""}}
+line	leave
+pass
+press	17	invoke
+search	501
+pass
 session	a-button-that-comes-later
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1296,12 +1467,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 gone	12
 shown	0	16
 begin
@@ -1309,12 +1485,14 @@ out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
 search	501
 buttons	501
-out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":false,"canReact":true,"canToggleChat":true,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"","share":"","chat":"Chat"}}
+out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"","share":"","chat":"Chat"}}
 pass
 line	hand
 pass
 buttons	501
-out	{"type":"log","msg":"no \\u0027hand\\u0027 button in the meeting window"}
+press	13	expand
+out	{"type":"log","msg":"no \\u0027hand\\u0027 button in the reactions menu"}
+press	13	collapse
 search	501
 line	share
 pass
@@ -1332,15 +1510,15 @@ pass
 line	share
 pass
 buttons	501
-press	16	invoke
+press	16	expand
 search	501
-out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":true,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":false,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"","share":"Stop sharing","chat":"Chat"}}
+out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":true,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"","share":"Stop sharing","chat":"Chat"}}
 pass
 line	share
 pass
-press	16	invoke
+press	16	collapse
 search	501
-out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":false,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
+out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 element	62	501	button	raisehands-button	ei	Raise
 pass
 line	hand
@@ -1386,6 +1564,9 @@ out	{"type":"meeting","inMeeting":false}
 line	mute
 pass
 out	{"type":"log","msg":"no \\u0027mute\\u0027 button in the meeting window"}
+line	hand
+pass
+out	{"type":"log","msg":"no \\u0027hand\\u0027 button in the meeting window"}
 line	react like
 pass
 out	{"type":"log","msg":"no \\u0027react\\u0027 button in the meeting window"}
@@ -1406,12 +1587,12 @@ pass
 session	a-command-makes-it-look-again
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1424,12 +1605,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1453,12 +1639,12 @@ search	501
 session	the-meeting-ends-in-its-window
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1471,12 +1657,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1506,12 +1697,12 @@ pass
 session	two-meeting-windows
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1524,12 +1715,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 window	502	100	Other call | Microsoft Teams
 element	81	502	button	hangup-button	ei	Leave
 element	82	502	button	microphone-button	ei	Unmute
@@ -1589,12 +1785,12 @@ pass
 session	the-helper-closes-the-pipe
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1607,12 +1803,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1632,15 +1833,203 @@ out	{"type":"log","msg":"Teams UI Automation bridge started"}
 eof
 pass
 exit
+session	reactions-by-their-ids
+procs	100
+window	501	100	Weekly sync | Microsoft Teams
+element	11	501	button	chat-button	ec	Chat
+element	12	501	button	raisehands-button	ei	Raise
+element	13	501	button	reaction-menu-button	ec	React
+element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
+element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
+element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
+element	20	501	button	-	eih	Like
+element	21	501	button	like-button	eih	Thumbs up
+element	22	501	menuitem	heart-button	eih	Love
+element	23	501	button	heart-button	ih	Heart
+element	24	501	button	-	eih	Applause
+element	25	501	button	Like-Button	eih	Surprised
+on	13	100	shown	x	20	21	22	23	24	25
+on	20	0	shown	0	20	21	22	23	24	25
+on	20	0	open	13	c
+on	21	0	shown	0	20	21	22	23	24	25
+on	21	0	open	13	c
+on	22	0	shown	0	20	21	22	23	24	25
+on	22	0	open	13	c
+on	24	0	shown	0	20	21	22	23	24	25
+on	24	0	open	13	c
+on	25	0	shown	0	20	21	22	23	24	25
+on	25	0	open	13	c
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
+line	react like
+pass
+press	13	expand
+press	21	invoke
+search	501
+line	react love
+pass
+press	13	expand
+press	22	invoke
+search	501
+line	react applause
+pass
+press	13	expand
+press	24	invoke
+search	501
+line	react wow
+pass
+press	13	expand
+press	25	invoke
+search	501
+enabled	21	0
+line	react like
+pass
+press	13	expand
+out	{"type":"log","msg":"reaction \\u0027Like\\u0027 not found in the reactions menu"}
+press	13	collapse
+search	501
+gone	21
+line	react like
+pass
+press	13	expand
+press	20	invoke
+search	501
+pass
+session	the-hand-is-in-the-reactions-menu
+procs	100
+window	501	100	Meeting with someone | Microsoft Teams
+element	11	501	button	chat-button	ec	Chat
+element	13	501	button	reaction-menu-button	ec	React
+element	14	501	button	video-button	ei	Turn camera on
+element	15	501	button	microphone-button	ei	Unmute mic
+element	16	501	button	share-button	ec	Share
+element	17	501	button	hangup-button	ei	Leave
+element	21	501	button	like-button	eih	Like
+element	26	501	button	raisehands-button	eih	Raise
+on	13	800	shown	x	21	26
+on	26	0	flip	26	Raise	Lower
+on	26	0	shown	0	21	26
+on	26	0	open	13	c
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"Turn camera on","hand":"","share":"Share","chat":"Chat"}}
+line	hand
+pass
+buttons	501
+press	13	expand
+press	26	invoke
+search	501
+pass
+line	hand
+pass
+buttons	501
+press	13	expand
+press	26	invoke
+search	501
+pass
+session	a-hand-that-is-not-in-the-menu-either
+procs	100
+window	501	100	Meeting with someone | Microsoft Teams
+element	13	501	button	reaction-menu-button	ec	React
+element	15	501	button	microphone-button	ei	Unmute mic
+element	17	501	button	hangup-button	ei	Leave
+element	21	501	button	like-button	eih	Like
+element	26	501	button	Raisehands-Button	eih	Raise
+on	13	800	shown	x	21	26
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"","share":"","chat":""}}
+line	hand
+pass
+buttons	501
+press	13	expand
+out	{"type":"log","msg":"no \\u0027hand\\u0027 button in the reactions menu"}
+press	13	collapse
+search	501
+pass
+enabled	13	0
+pass
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":false,"canReact":false,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"","share":"","chat":""}}
+line	hand
+pass
+buttons	501
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027react\\u0027: Exception calling \\"Expand\\" with \\"0\\" argument(s): \\"The operation is not allowed on a nonenabled element.\\""}
+buttons	501
+search	501
+gone	13
+line	hand
+pass
+buttons	501
+out	{"type":"log","msg":"no \\u0027hand\\u0027 button in the meeting window"}
+search	501
+pass
+session	sharing-the-screen
+procs	100
+window	503	100	
+window	502	100	Sharing control bar | Microsoft Teams
+element	91	502	button	share-button	ec	Stop sharing
+window	501	100	Meeting with someone | Microsoft Teams
+element	11	501	button	chat-button	ec	Chat
+element	13	501	button	reaction-menu-button	ec	React
+element	14	501	button	video-button	ei	Turn camera on
+element	15	501	button	microphone-button	ei	Unmute mic
+element	16	501	button	share-button	ec	Stop sharing
+element	17	501	button	hangup-button	ec	Leave
+on	16	0	flip	16	Stop sharing	Share
+on	17	0	close	501
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	503
+search	502
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":true,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"Turn camera on","hand":"","share":"Stop sharing","chat":"Chat"}}
+pass
+line	share
+pass
+press	16	expand
+search	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"Turn camera on","hand":"","share":"Share","chat":"Chat"}}
+line	share
+pass
+press	16	collapse
+search	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":true,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"Turn camera on","hand":"","share":"Stop sharing","chat":"Chat"}}
+line	leave
+pass
+press	17	expand
+out	{"type":"meeting","inMeeting":false}
+line	share
+pass
+out	{"type":"log","msg":"no \\u0027share\\u0027 button in the meeting window"}
+tick	30000
+line	share
+pass
+out	{"type":"log","msg":"no \\u0027share\\u0027 button in the meeting window"}
+search	503
+search	502
+pass
 session	the-meeting-window-closes
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1653,12 +2042,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1677,12 +2071,12 @@ pass
 session	the-buttons-are-made-anew
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1695,12 +2089,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1709,12 +2108,12 @@ buttons	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 pass
 gone	11	12	13	14	15	16	17
-element	111	501	button	chat-button	ei	Chat
+element	111	501	button	chat-button	ec	Chat
 element	112	501	button	raisehands-button	ei	Raise
-element	113	501	button	reaction-menu-button	ei	React
+element	113	501	button	reaction-menu-button	ec	React
 element	114	501	button	video-button	ei	Turn camera off (Ctrl+Shift+O)
 element	115	501	button	microphone-button	et	Unmute mic (Ctrl+Shift+M)
-element	116	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	116	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	117	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 pass
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":false,"canToggleVideo":false,"canToggleHand":false,"canReact":false,"canToggleChat":false,"canToggleShareTray":false,"canLeave":false,"raw":{"mic":"","cam":"","hand":"","share":"","chat":""}}
@@ -1738,12 +2137,12 @@ pass
 session	one-button-is-gone
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1756,42 +2155,47 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
 search	501
 buttons	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
-gone	12
+gone	14
 pass
-out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":false,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"Turn camera on (Ctrl+Shift+O)","hand":"","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
+out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":false,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Mute mic (Ctrl+Shift+M)","cam":"","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 pass
 pass
 pass
 pass
 search	501
 pass
-line	hand
+line	video
 pass
-out	{"type":"log","msg":"couldn\\u0027t press \\u0027hand\\u0027: Exception calling \\"GetCurrentPattern\\" with \\"1\\" argument(s): \\"Unsupported Pattern.\\""}
+out	{"type":"log","msg":"couldn\\u0027t press \\u0027video\\u0027: Exception calling \\"GetCurrentPattern\\" with \\"1\\" argument(s): \\"Unsupported Pattern.\\""}
 buttons	501
 search	501
 pass
 session	one-of-two-meetings-closes
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1804,12 +2208,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 window	502	100	Other call | Microsoft Teams
 element	81	502	button	hangup-button	ei	Leave
 element	82	502	button	microphone-button	ei	Unmute
@@ -1834,12 +2243,12 @@ pass
 session	a-name-changes-only-the-case-of-its-letters
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1852,12 +2261,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1876,12 +2290,12 @@ out	{"type":"meeting","inMeeting":true,"title":"WEEKLY SYNC","isMuted":true,"isV
 session	words-with-letters-that-do-not-show
 procs	100
 window	501	100	Weekly sync | Microsoft Teams
-element	11	501	button	chat-button	ei	Chat
+element	11	501	button	chat-button	ec	Chat
 element	12	501	button	raisehands-button	ei	Raise
-element	13	501	button	reaction-menu-button	ei	React
+element	13	501	button	reaction-menu-button	ec	React
 element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
-element	16	501	button	share-button	ei	Share (Ctrl+Shift+E)
+element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
 element	21	501	button	-	eih	Like
 element	22	501	button	-	eih	Heart
@@ -1894,12 +2308,17 @@ on	13	250	shown	x	21	22	23	24	25
 on	14	0	flip	14	Turn camera on (Ctrl+Shift+O)	Turn camera off (Ctrl+Shift+O)
 on	15	0	flip	15	Mute mic (Ctrl+Shift+M)	Unmute mic (Ctrl+Shift+M)
 on	16	0	flip	16	Share (Ctrl+Shift+E)	Stop sharing
-on	17	0	gone	11	12	13	14	15	16	17
+on	17	0	close	501
 on	21	0	shown	0	21	22	23	24	25
+on	21	0	open	13	c
 on	22	0	shown	0	21	22	23	24	25
+on	22	0	open	13	c
 on	23	0	shown	0	21	22	23	24	25
+on	23	0	open	13	c
 on	24	0	shown	0	21	22	23	24	25
+on	24	0	open	13	c
 on	25	0	shown	0	21	22	23	24	25
+on	25	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1918,12 +2337,85 @@ search	501
 out	{"type":"meeting","inMeeting":true,"title":"Weekly sync","isMuted":true,"isVideoOn":true,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic (Ctrl+Shift+M)","cam":"Turn camera off (Ctrl+Shift+O)","hand":"Raise","share":"Share (Ctrl+Shift+E)","chat":"Chat"}}
 line	react li\u00adke
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
 search	501
 line	REACT\u00ad LIKE\ufeff
 pass
-press	13	invoke
+press	13	expand
 press	21	invoke
+search	501
+pass
+session	the-buttons-leave-while-a-menu-is-open
+procs	100
+window	501	100	Meeting with someone | Microsoft Teams
+element	11	501	button	chat-button	ec	Chat
+element	13	501	button	reaction-menu-button	ec	React
+element	18	501	button	callingButtons-showMoreBtn	ec	More
+element	14	501	button	video-button	ei	Turn camera on
+element	15	501	button	microphone-button	ei	Unmute mic
+element	16	501	button	share-button	ec	Share
+element	17	501	button	hangup-button	ei	Leave
+element	19	501	button	hangup-button-more-options	ec	More options
+element	21	501	button	like-button	eih	Like
+element	22	501	button	heart-button	eih	Love
+element	26	501	button	raisehands-button	eih	Raise
+element	31	501	button	-	eih	Screen
+on	13	800	shown	0	11	13	18	14	15	16	17	19
+on	13	800	shown	1	21	22	26
+on	21	0	shown	0	21	22	26
+on	21	0	open	13	c
+on	21	600	shown	1	11	13	18	14	15	16	17	19
+on	22	0	shown	0	21	22	26
+on	22	0	open	13	c
+on	22	600	shown	1	11	13	18	14	15	16	17	19
+on	26	0	flip	26	Raise	Lower
+on	26	0	shown	0	21	22	26
+on	26	0	open	13	c
+on	26	600	shown	1	11	13	18	14	15	16	17	19
+on	16	800	shown	0	11	13	18	14	15	16	17	19
+on	16	800	shown	1	31
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"Turn camera on","hand":"","share":"Share","chat":"Chat"}}
+line	react love
+pass
+press	13	expand
+press	22	invoke
+search	501
+out	{"type":"meeting","inMeeting":false}
+pass
+pass
+pass
+line	hand
+pass
+out	{"type":"log","msg":"no \\u0027hand\\u0027 button in the meeting window"}
+pass
+pass
+pass
+line	share
+pass
+out	{"type":"log","msg":"no \\u0027share\\u0027 button in the meeting window"}
+pass
+pass
+line	mute
+pass
+out	{"type":"log","msg":"no \\u0027mute\\u0027 button in the meeting window"}
+shown	0	31
+shown	1	11	13	18	14	15	16	17	19
+open	16	c
+pass
+pass
+tick	30000
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":true,"canToggleHand":true,"canReact":true,"canToggleChat":true,"canToggleShareTray":true,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"Turn camera on","hand":"","share":"Share","chat":"Chat"}}
+line	mute
+pass
+press	15	invoke
 search	501
 pass

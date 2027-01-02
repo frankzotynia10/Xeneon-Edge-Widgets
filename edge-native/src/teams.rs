@@ -2163,6 +2163,32 @@ mod tests {
         assert!(play.bridge.as_ref().unwrap().searched.is_empty());
     }
 
+    /// Whether "react like" presses a reaction that is in the menu for one millisecond only, so long after the menu
+    /// was asked for.
+    fn a_reaction_is_pressed_that_comes_after(ms: u64) -> bool {
+        let mut play = usual_meeting();
+        let did = play.steps(&[
+            "element\t21\t501\tbutton\t-\teih\tLike",
+            &format!("on\t13\t{ms}\tshown\t1\t21"),
+            &format!("on\t13\t{}\tshown\t0\t21", ms + 1),
+            "pass",
+            "line\treact like",
+            "pass",
+        ]);
+        did.iter().any(|did| did == "press\t21\tinvoke")
+    }
+
+    #[test]
+    fn the_reactions_menu_is_looked_at_every_150_ms_for_two_and_a_half_seconds() {
+        // As the script does: it sleeps 150 ms before every look, and goes on while less than 2500 ms have passed.
+        // So the last of its looks is after 2550 ms.
+        let looks: Vec<u64> = (1..=3000)
+            .filter(|&ms| a_reaction_is_pressed_that_comes_after(ms))
+            .collect();
+        let every_150_ms: Vec<u64> = (1..=17).map(|look| look * 150).collect();
+        assert_eq!(looks, every_150_ms);
+    }
+
     // ---------- its own weight ----------
 
     fn recycling(megabytes: u64) -> String {

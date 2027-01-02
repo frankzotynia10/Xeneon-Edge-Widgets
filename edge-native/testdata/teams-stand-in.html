@@ -8,6 +8,8 @@
        it must never press them
      - the reactions are buttons with ids in a menu, and the button for the hand is in that menu too
      - while the reactions menu or the share tray is open, nothing of the toolbar is there
+     - two buttons named "Like" and "Love" that are no reactions, as the messages of a chat have them. They are there
+       all the time, and first in the page: a reaction must never be taken for them
      What is its own: every click is written down in the name of the button "stand-in-record", which is disabled. The
      toolbar is made anew when the camera is pressed. A key that comes is in the title from then on. The "&" in the
      title is one that the script says nothing of. A reaction or the hand closes the menu, and "Screen" in the share
@@ -20,6 +22,10 @@
 <title>Stand-in Q&amp;A | Microsoft Teams</title>
 </head>
 <body>
+<div id="messages">
+  <button id="stand-in-message-like" aria-label="Like">like a message</button>
+  <button id="stand-in-message-love" aria-label="Love">love a message</button>
+</div>
 <div role="toolbar" id="horizontalMiddleEnd" aria-label="Meeting controls">
   <div><button id="more-options-header" aria-expanded="false" aria-label="Settings and more">settings</button></div>
   <div>

@@ -1879,12 +1879,14 @@ search	501
 line	react applause
 pass
 press	13	expand
-press	24	invoke
+out	{"type":"log","msg":"reaction \\u0027Applause\\u0027 not found in the reactions menu"}
+press	13	collapse
 search	501
 line	react wow
 pass
 press	13	expand
-press	25	invoke
+out	{"type":"log","msg":"reaction \\u0027Surprised\\u0027 not found in the reactions menu"}
+press	13	collapse
 search	501
 enabled	21	0
 line	react like
@@ -1897,7 +1899,83 @@ gone	21
 line	react like
 pass
 press	13	expand
-press	20	invoke
+out	{"type":"log","msg":"reaction \\u0027Like\\u0027 not found in the reactions menu"}
+press	13	collapse
+search	501
+pass
+session	a-reaction-while-the-menu-is-open
+procs	100
+window	501	100	Meeting with someone | Microsoft Teams
+element	13	501	button	reaction-menu-button	ec	React
+element	15	501	button	microphone-button	ei	Unmute mic
+element	17	501	button	hangup-button	ei	Leave
+element	21	501	button	like-button	eih	Like
+element	22	501	button	heart-button	eih	Love
+on	13	800	shown	x	21	22
+on	21	0	shown	0	21	22
+on	21	0	open	13	c
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"","share":"","chat":""}}
+shown	1	21	22
+open	13	x
+line	react like
+pass
+press	21	invoke
+search	501
+pass
+line	react love
+pass
+press	13	expand
+press	22	invoke
+search	501
+line	react like
+pass
+press	21	invoke
+search	501
+pass
+session	things-named-like-a-reaction
+procs	100
+window	501	100	Meeting with someone | Microsoft Teams
+element	13	501	button	reaction-menu-button	ec	React
+element	15	501	button	microphone-button	ei	Unmute mic
+element	17	501	button	hangup-button	ei	Leave
+element	31	501	button	-	ei	Like
+element	32	501	button	-	ei	Love
+element	33	501	menuitem	-	ei	Applause
+element	21	501	button	like-button	eih	Like
+element	22	501	button	heart-button	eih	Love
+on	13	800	shown	x	21	22
+on	21	0	shown	0	21	22
+on	21	0	open	13	c
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"","share":"","chat":""}}
+line	react like
+pass
+press	13	expand
+press	21	invoke
+search	501
+line	react applause
+pass
+press	13	expand
+out	{"type":"log","msg":"reaction \\u0027Applause\\u0027 not found in the reactions menu"}
+press	13	collapse
+search	501
+pass
+pass
+pass
+gone	21	22
+line	react love
+pass
+press	13	expand
+press	32	invoke
 search	501
 pass
 session	the-hand-is-in-the-reactions-menu

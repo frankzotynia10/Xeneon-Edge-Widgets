@@ -794,7 +794,8 @@ Session 'reactions' @'
   pass
 '@
 
-# The menu takes its time, or the reaction is not in it: the script looks every 150 ms for 2.5 seconds, then closes the menu.
+# The menu takes its time, or the reaction is not in it: the script looks every 150 ms for 2.5 seconds, then closes the
+# menu. A reaction that has only its name is pressed at the last of these looks.
 Session 'a-reaction-that-comes-late-or-never' @'
   meeting
   element  21  501  button  -  eih  Like
@@ -1172,8 +1173,8 @@ Session 'the-pipe-closes-at-once' @'
 
 # ----- a meeting as Teams was seen to have it -----
 
-# The reactions have ids: one with the id is the reaction, whatever its name, and while nothing has the id the names
-# count as before. In these the buttons of the meeting stay while the menu is open.
+# The reactions have ids: one with the id is the reaction, whatever its name. Where a reaction is in the window by its
+# id, none is pressed for its name. In these the buttons of the meeting stay while the menu is open.
 Session 'reactions-by-their-ids' @'
   meeting
   element  20  501  button  -  eih  Like
@@ -1207,6 +1208,64 @@ Session 'reactions-by-their-ids' @'
   pass
   gone  21
   line  react like
+  pass
+  pass
+'@
+
+# The menu is open already, by Teams' doing or because the last press left it open: the reaction is in the window and
+# is pressed there, without the React button.
+Session 'a-reaction-while-the-menu-is-open' @'
+  procs  100
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  13  501  button  reaction-menu-button  ec  React
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  17  501  button  hangup-button  ei  Leave
+  element  21  501  button  like-button  eih  Like
+  element  22  501  button  heart-button  eih  Love
+  on  13  800  shown  x  21  22
+  on  21  0  shown  0  21  22
+  on  21  0  open  13  c
+  pass
+  shown  1  21  22
+  open  13  x
+  line  react like
+  pass
+  pass
+  line  react love
+  pass
+  line  react like
+  pass
+  pass
+'@
+
+# Other things in the meeting window have the name of a reaction, as the "Like" on a message of the chat has. They are
+# there before the menu shows, and are not pressed: not while the menu is awaited, and not when the reaction is not in
+# a menu that has its reactions by their ids. Only in a window that never has such an id the name counts, at the last
+# look.
+Session 'things-named-like-a-reaction' @'
+  procs  100
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  13  501  button  reaction-menu-button  ec  React
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  17  501  button  hangup-button  ei  Leave
+  element  31  501  button  -  ei  Like
+  element  32  501  button  -  ei  Love
+  element  33  501  menuitem  -  ei  Applause
+  element  21  501  button  like-button  eih  Like
+  element  22  501  button  heart-button  eih  Love
+  on  13  800  shown  x  21  22
+  on  21  0  shown  0  21  22
+  on  21  0  open  13  c
+  pass
+  line  react like
+  pass
+  line  react applause
+  pass
+  pass
+  pass
+  pass
+  gone  21  22
+  line  react love
   pass
   pass
 '@

@@ -26,8 +26,10 @@
 //   - Share, Chat and React take only ExpandCollapse, and so does Leave while the screen is shared. The microphone,
 //     the camera and, otherwise, Leave take Invoke
 //   - the reactions are buttons with ids (like-button, heart-button, applause-button, laugh-button,
-//     surprised-button); the one for "love" is named "Love". They are found by their ids, and by their names only
-//     while nothing in the window has the id
+//     surprised-button); the one for "love" is named "Love". They are found by their ids. A reaction that is in the
+//     window already, because the menu is open, is pressed without the React button. Names count only when no
+//     reaction showed by its id in the 2.5 seconds the menu is given, and then at the last look alone: until the
+//     menu shows, other things in the window can have such a name (the chat has a "Like" on its messages)
 //   - the button for the hand (raisehands-button) is inside the reactions menu, and only in the window while that
 //     menu is open. So "hand" presses the button when it is in the window, and else opens the reactions menu and
 //     presses it there. Nothing else in the window shows whether the hand is up: see "the hand" below
@@ -418,6 +420,26 @@ enum Opened {
     Leaf,
 }
 
+/// A button or menu item of a window: its id, its name and the thing itself.
+type Choice<B> = (String, String, B);
+
+/// Of the buttons and menu items that a look at a window found, presses the ones with this id until one takes it.
+/// Whether one did. `menu_seen` is set when a reaction is among them by its id.
+fn press_by_id<P: Pc>(
+    pc: &mut P,
+    choices: &[Choice<P::Button>],
+    id: &str,
+    menu_seen: &mut bool,
+) -> bool {
+    *menu_seen |= choices
+        .iter()
+        .any(|(its, _, _)| REACTIONS.iter().any(|(_, known, _)| known == its));
+    choices
+        .iter()
+        .filter(|(its, _, _)| its == id)
+        .any(|(_, _, choice)| press_it(pc, choice).is_ok())
+}
+
 /// Presses a button or a menu item the first way it takes: as a button, as a switch, or by opening it when it is
 /// closed or partly open and closing it when it is open. Teams' Share, Chat and React take only the last.
 fn press_it<P: Pc>(pc: &mut P, button: &P::Button) -> Result<(), Failure> {
@@ -720,7 +742,7 @@ impl<B: Clone> Bridge<B> {
             false
         } else if !self.press(pc, Key::React, "react")? {
             false
-        } else if self.choose(pc, HAND_ID, &[])? {
+        } else if self.choose(pc, HAND_ID, &[], false)? {
             true
         } else {
             self.log(pc, &format!("no '{WORD}' button in the reactions menu"));
@@ -839,38 +861,37 @@ impl<B: Clone> Bridge<B> {
     }
 
     /// Looks for a choice in the reactions menu, which was just asked for and takes a moment to be there, and presses
-    /// it. It is the button or menu item with this id, or, while nothing in the window has the id, one that has one
-    /// of these names as a reaction does. Whether it was pressed.
+    /// it: the button or menu item with this id. One that has one of these names, as a reaction does, is pressed
+    /// only when no reaction was in the window by its id in all that time (`menu_seen` says whether one was
+    /// before), and only at the last look: until the menu shows, the meeting's window can have other things with
+    /// such a name, like the "Like" on a message of the chat. Whether one was pressed.
     fn choose(
         &mut self,
         pc: &mut impl Pc<Button = B>,
         id: &str,
         names: &[&str],
+        mut menu_seen: bool,
     ) -> Result<bool, Failure> {
         let Some(window) = self.window else {
             return Ok(false);
         };
         let from = pc.now();
+        let mut last = Vec::new();
         while pc.now().saturating_sub(from) < MENU_WAIT {
             pc.wait(MENU_LOOK_EVERY);
             let choices = pc.choices(window)?;
-            let mut found: Vec<&B> = choices
-                .iter()
-                .filter(|(its, _, _)| its == id)
-                .map(|(_, _, choice)| choice)
-                .collect();
-            if found.is_empty() {
-                found = choices
-                    .iter()
-                    .filter(|(_, name, _)| names.iter().any(|want| is_reaction(name, want)))
-                    .map(|(_, _, choice)| choice)
-                    .collect();
-            }
-            if found.into_iter().any(|choice| press_it(pc, choice).is_ok()) {
+            if press_by_id(pc, &choices, id, &mut menu_seen) {
                 return Ok(true);
             }
+            last = choices;
         }
-        Ok(false)
+        if menu_seen {
+            return Ok(false);
+        }
+        Ok(last
+            .iter()
+            .filter(|(_, name, _)| names.iter().any(|want| is_reaction(name, want)))
+            .any(|(_, _, choice)| press_it(pc, choice).is_ok()))
     }
 
     /// Opens the reactions menu and presses the reaction in it. `word` is None for a line without one, which is an
@@ -883,7 +904,24 @@ impl<B: Clone> Bridge<B> {
         else {
             return Ok(());
         };
-        if !self.press(pc, Key::React, "react")? || self.choose(pc, id, names)? {
+        // The menu may be open already: it is not closed after a press of the hand, and it can be opened in Teams
+        // itself. Then the reaction is in the window, and is pressed without the React button, which Teams does not
+        // have there meanwhile.
+        let mut menu_seen = false;
+        if let Some(window) = self.window {
+            match pc.choices(window) {
+                Ok(choices) => {
+                    if press_by_id(pc, &choices, id, &mut menu_seen) {
+                        return Ok(());
+                    }
+                }
+                // A Teams that does not answer is not asked again.
+                Err(why) if why.0 == TIMED_OUT => return Err(why),
+                // What is wrong with the window is said by the press of React, as it is by the script.
+                Err(_) => {}
+            }
+        }
+        if !self.press(pc, Key::React, "react")? || self.choose(pc, id, names, menu_seen)? {
             return Ok(());
         }
         self.log(
@@ -2010,7 +2048,7 @@ mod tests {
             }
             compared += 1;
         }
-        assert_eq!(compared, 29);
+        assert_eq!(compared, 31);
         for name in NOT_AS_THE_SCRIPT {
             assert!(
                 sessions().iter().any(|(session, _)| *session == name),
@@ -2555,7 +2593,10 @@ mod tests {
             ]
         );
         // And the menu of the reactions is asked for in the same way.
-        play.step("element\t8\t501\tbutton\tlike-button\tei\tLike");
+        play.steps(&[
+            "element\t8\t501\tbutton\tlike-button\teih\tLike",
+            "on\t4\t0\tshown\t1\t8",
+        ]);
         assert_eq!(
             after(&mut play, &["react like"]),
             ["press\t4\ttoggle", "press\t8\tinvoke"]
@@ -2659,7 +2700,8 @@ mod tests {
     }
 
     #[test]
-    fn a_reaction_is_the_button_with_its_id_and_one_by_its_name_only_while_none_has_the_id() {
+    fn a_reaction_is_the_button_with_its_id_and_none_is_pressed_for_its_name_where_reactions_have_ids(
+    ) {
         let did = played("reactions-by-their-ids");
         assert_eq!(
             presses(&did),
@@ -2670,23 +2712,125 @@ mod tests {
                 // Two have the id for "love". The first is disabled, the second is named "Love".
                 "press\t13\texpand",
                 "press\t22\tinvoke",
-                // Nothing has the ids of these two: they go by their names.
-                "press\t13\texpand",
-                "press\t24\tinvoke",
-                "press\t13\texpand",
-                "press\t25\tinvoke",
-                // The one with the id is disabled: "Like" is not pressed in its place, and the menu is closed again.
+                // Nothing has the ids of these two, one of which has an id in other letters. Their names do not
+                // count in a menu whose other reactions have their ids: the menu is closed again.
                 "press\t13\texpand",
                 "press\t13\tcollapse",
-                // The one with the id is gone.
                 "press\t13\texpand",
-                "press\t20\tinvoke",
+                "press\t13\tcollapse",
+                // The one with the id is disabled: "Like" is not pressed in its place.
+                "press\t13\texpand",
+                "press\t13\tcollapse",
+                // The one with the id is gone: nor is it then, while "love" is there by its id.
+                "press\t13\texpand",
+                "press\t13\tcollapse",
             ]
         );
-        assert!(did.contains(
-            &"out\t{\"type\":\"log\",\"msg\":\"reaction \\u0027Like\\u0027 not found in the reactions menu\"}"
-                .to_string()
-        ));
+        let not_found: Vec<&str> = outs(&did)
+            .into_iter()
+            .filter(|said| said.contains("not found in the reactions menu"))
+            .collect();
+        let named = |name: &str| {
+            format!("out\t{{\"type\":\"log\",\"msg\":\"reaction \\u0027{name}\\u0027 not found in the reactions menu\"}}")
+        };
+        assert_eq!(
+            not_found,
+            [
+                named("Applause"),
+                named("Surprised"),
+                named("Like"),
+                named("Like")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_thing_named_like_a_reaction_is_not_pressed_where_reactions_have_ids() {
+        // The chat of a meeting has a "Like" on its messages. Such things are in the window before the menu shows.
+        let did = played("things-named-like-a-reaction");
+        assert_eq!(
+            presses(&did),
+            [
+                // The menu shows after 800 ms: "Like" (31) is there all the time, and the one with the id is pressed.
+                "press\t13\texpand",
+                "press\t21\tinvoke",
+                // Nothing has the id for applause, but the menu has its reactions by their ids: the menu item named
+                // "Applause" (33) is not pressed, and the menu is closed again.
+                "press\t13\texpand",
+                "press\t13\tcollapse",
+                // No reaction has an id any more: the one named "Love" (32) is pressed.
+                "press\t13\texpand",
+                "press\t32\tinvoke",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reaction_that_is_in_the_window_already_is_pressed_without_the_react_button() {
+        // The menu is open when "react like" comes, then closed, and then left open by "react love".
+        assert_eq!(
+            presses(&played("a-reaction-while-the-menu-is-open")),
+            [
+                "press\t21\tinvoke",
+                "press\t13\texpand",
+                "press\t22\tinvoke",
+                "press\t21\tinvoke",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reaction_or_the_hand_after_the_hand_is_pressed_in_the_menu_that_is_still_open() {
+        // As Teams is: while the reactions menu is open the window has neither the React button nor the others,
+        // and a press of the hand is taken to leave the menu open.
+        let mut play = Play::default();
+        play.steps(&[
+            "procs\t100",
+            &format!("window\t501\t100\t{MEETING}"),
+            "element\t13\t501\tbutton\treaction-menu-button\tec\tReact",
+            "element\t15\t501\tbutton\tmicrophone-button\tei\tUnmute mic",
+            "element\t17\t501\tbutton\thangup-button\tei\tLeave",
+            "element\t21\t501\tbutton\tlike-button\teih\tLike",
+            "element\t26\t501\tbutton\traisehands-button\teih\tRaise",
+            "on\t13\t300\tshown\t0\t13\t15\t17",
+            "on\t13\t300\tshown\t1\t21\t26",
+            "on\t26\t0\tflip\t26\tRaise\tLower",
+            "on\t21\t0\tshown\t0\t21\t26",
+            "on\t21\t0\tshown\t1\t13\t15\t17",
+            "on\t21\t0\topen\t13\tc",
+            "begin",
+            "pass",
+        ]);
+        let logs = |did: &[String]| did.iter().filter(|did| did.contains("\"log\"")).count();
+        let did = after(&mut play, &["hand"]);
+        assert_eq!(presses(&did), ["press\t13\texpand", "press\t26\tinvoke"]);
+        play.steps(&["pass"; 3]);
+        // The hand is in the window now, and so is the reaction: neither needs the React button.
+        let did = after(&mut play, &["hand"]);
+        assert_eq!((presses(&did), logs(&did)), (vec!["press\t26\tinvoke"], 0));
+        let did = after(&mut play, &["hand", "react like"]);
+        assert_eq!(
+            (presses(&did), logs(&did)),
+            (vec!["press\t26\tinvoke", "press\t21\tinvoke"], 0)
+        );
+        // The reaction closed the menu: the buttons are back, and the hand is said to be up.
+        let said = outs(&did);
+        assert_eq!(said.len(), 1, "{did:?}");
+        assert!(said[0].contains("\"isHandRaised\":true,"));
+    }
+
+    #[test]
+    fn a_teams_that_hangs_is_asked_once_for_a_reaction() {
+        // It is not asked for its React button after it gave no answer to the look for the reaction.
+        let mut play = usual_meeting();
+        play.step("pass");
+        play.pc.hung.push(501);
+        play.pc.asked = 0;
+        assert_eq!(
+            after(&mut play, &["react like"]),
+            ["out\t{\"type\":\"log\",\"msg\":\"command \\u0027react like\\u0027 failed: The operation has timed out.\"}"]
+        );
+        assert_eq!(play.pc.asked, 0);
     }
 
     #[test]
@@ -3237,11 +3381,11 @@ mod tests {
     }
 
     /// Whether "react like" presses a reaction that is in the menu for one millisecond only, so long after the menu
-    /// was asked for.
-    fn a_reaction_is_pressed_that_comes_after(ms: u64) -> bool {
+    /// was asked for. `id` is the reaction's, or "-" for one that has only its name.
+    fn a_reaction_is_pressed_that_comes_after(id: &str, ms: u64) -> bool {
         let mut play = usual_meeting();
         let did = play.steps(&[
-            "element\t21\t501\tbutton\t-\teih\tLike",
+            &format!("element\t21\t501\tbutton\t{id}\teih\tLike"),
             &format!("on\t13\t{ms}\tshown\t1\t21"),
             &format!("on\t13\t{}\tshown\t0\t21", ms + 1),
             "pass",
@@ -3256,10 +3400,20 @@ mod tests {
         // As the script does: it sleeps 150 ms before every look, and goes on while less than 2500 ms have passed.
         // So the last of its looks is after 2550 ms.
         let looks: Vec<u64> = (1..=3000)
-            .filter(|&ms| a_reaction_is_pressed_that_comes_after(ms))
+            .filter(|&ms| a_reaction_is_pressed_that_comes_after("like-button", ms))
             .collect();
         let every_150_ms: Vec<u64> = (1..=17).map(|look| look * 150).collect();
         assert_eq!(looks, every_150_ms);
+    }
+
+    #[test]
+    fn a_reaction_that_has_only_its_name_is_pressed_at_the_last_look_and_at_no_other() {
+        // In a window that never has a reaction by its id. Before the last look the menu may not be there yet, and
+        // what has such a name may be something else.
+        let looks: Vec<u64> = (1..=3000)
+            .filter(|&ms| a_reaction_is_pressed_that_comes_after("-", ms))
+            .collect();
+        assert_eq!(looks, [2550]);
     }
 
     // ---------- its own weight ----------
@@ -3865,6 +4019,41 @@ mod tests {
             );
         }
 
+        // The menu is open already, as when it was opened in Teams itself: a reaction and the hand are pressed in
+        // it without the React button, which is not in the window then.
+        for (line, id) in [
+            ("react applause", "applause-button"),
+            ("hand", "raisehands-button"),
+        ] {
+            let react = in_window(&mut pc, meeting, "reaction-menu-button").unwrap();
+            assert_eq!(press_it(&mut pc.pc, &react), Ok(()));
+            passes_until(
+                &mut bridge,
+                &mut pc,
+                "the reactions menu did not open",
+                |pc| in_window(pc, meeting, id).is_some(),
+            );
+            assert!(in_window(&mut pc, meeting, "reaction-menu-button").is_none());
+            let before = clicked(&mut pc, meeting).unwrap();
+            bridge.line(&mut pc, line);
+            assert_eq!(clicked(&mut pc, meeting).unwrap()[before.len()..], [id]);
+            passes_until(
+                &mut bridge,
+                &mut pc,
+                "the toolbar did not come back",
+                |pc| in_window(pc, meeting, "reaction-menu-button").is_some(),
+            );
+        }
+        // All that was said meanwhile is that the hand is up.
+        assert_eq!(
+            passes_for(&mut bridge, &mut pc, Duration::from_secs(1)),
+            [stand_in_line(
+                "Stand-in Q&A",
+                ["Unmute mic", "Turn camera off", "", "Share", "Chat"],
+                true
+            )]
+        );
+
         // The share tray: while it is open the window has none of the seven buttons, and stays the meeting.
         for last in [false, true] {
             bridge.line(&mut pc, "share");
@@ -3941,7 +4130,8 @@ mod tests {
         assert_eq!(not_in_a_meeting.count(), 1, "{:?}", pc.all);
         // And these were all the clicks in the page, in this order. None was on one of the buttons that are not the
         // bridge's: Settings and more, the audio and video options, People, Copilot, Meeting controls, More and
-        // More options.
+        // More options. And none was on the "Like" or the "Love" of a message, which are in the window before the
+        // reactions menu shows. (Two of the presses of React are the test's own.)
         assert_eq!(
             clicked(&mut pc, meeting).unwrap(),
             [
@@ -3956,6 +4146,10 @@ mod tests {
                 "heart-button",
                 "reaction-menu-button",
                 "raisehands-button",
+                "reaction-menu-button",
+                "raisehands-button",
+                "reaction-menu-button",
+                "applause-button",
                 "reaction-menu-button",
                 "raisehands-button",
                 "share-button",

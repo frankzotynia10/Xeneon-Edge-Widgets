@@ -42,10 +42,12 @@
 //   - what went wrong is said in the words of Windows or .NET for it, without PowerShell's `Exception calling "Invoke"
 //     with "0" argument(s): "..."` around them. A press of a button that is disabled is "The operation is not allowed
 //     on a nonenabled element." where the script has "Unrecognized error."
-//   - UI Automation gets 2 seconds to reach a window and 10 for a call (its own are 2 and 20). A meeting window that
-//     does not answer in time is not asked for more in that pass, and is kept: nothing is said of it until it answers
-//     again or is gone, and a press in that time fails and says so ("The operation has timed out."). The script waits
-//     for as long as Teams hangs, and presses then
+//   - UI Automation gets 2 seconds to reach a window and 10 for a call. The script waits for as long as Teams hangs,
+//     and presses then. A meeting window whose buttons the bridge has and that does not answer in time is not asked
+//     for more in that pass, and is kept: nothing is said of it until it answers again or is gone, and a press in that
+//     time fails and says so ("The operation has timed out."). A window that has a hang-up button, but gives no answer
+//     in time when it is first searched for its seven buttons, is no meeting yet: "not in a meeting" is said, and it
+//     is searched again two seconds after that search gave up, not with the next pass
 //   - the time between looks is counted by a clock that a change of the PC's time does not move
 //   - its memory is weighed every 30 seconds as in the script, but nothing is collected (there is no collector), and
 //     it ends itself to be started again at 100 MB without a meeting or 300 MB with one, not at 400 and 1500. It
@@ -395,6 +397,9 @@ struct Bridge<B> {
     buttons: [Option<B>; BUTTONS.len()],
     /// When the windows were last looked through. None: they are at the next pass.
     looked: Option<Duration>,
+    /// The last look found a window with a hang-up button that could not be searched for its buttons: there is no
+    /// meeting, and still the windows are not looked through with every pass.
+    unsearched: bool,
     /// The windows that were searched and had no hang-up button: their title then, and when.
     searched: HashMap<isize, (String, Duration)>,
     /// The meeting as it was last said.
@@ -410,6 +415,7 @@ impl<B: Clone> Bridge<B> {
             window: None,
             buttons: Default::default(),
             looked: None,
+            unsearched: false,
             searched: HashMap::new(),
             last: String::new(),
             weighed: pc.now(),
@@ -491,13 +497,19 @@ impl<B: Clone> Bridge<B> {
     /// Looks through the windows for the meeting: it comes and goes with the calls.
     fn look(&mut self, pc: &mut impl Pc<Button = B>, now: Duration) {
         self.looked = Some(now);
+        self.unsearched = false;
         match self.find_meeting_window(pc, now) {
             None => self.leave_window(),
             Some(window) => {
                 if self.window != Some(window) || self.buttons[Key::Leave as usize].is_none() {
                     self.window = Some(window);
                     if self.find_buttons(pc).is_err() {
+                        // It has a hang-up button, so it is not one of the windows that are left alone for 30 seconds.
+                        // But a search that is not answered takes as long as it gets: it is searched again with the
+                        // next look, two seconds from now, and not with the next pass.
                         self.leave_window();
+                        self.unsearched = true;
+                        self.looked = Some(pc.now());
                     }
                 }
             }
@@ -550,7 +562,7 @@ impl<B: Clone> Bridge<B> {
     fn state(&mut self, pc: &mut impl Pc<Button = B>) -> Option<String> {
         let now = pc.now();
         let mut looks = 0;
-        if self.window.is_none()
+        if (self.window.is_none() && !self.unsearched)
             || self
                 .looked
                 .is_none_or(|at| now.saturating_sub(at) >= LOOK_EVERY)
@@ -1176,6 +1188,8 @@ mod tests {
         /// Windows that do not answer in time, and windows whose search fails.
         hung: Vec<isize>,
         broken: Vec<isize>,
+        /// Windows whose seven buttons are not found in time: that search takes the ten seconds it gets, and fails.
+        slow: Vec<isize>,
         /// How often a title or a button was read.
         reads: usize,
     }
@@ -1388,6 +1402,10 @@ mod tests {
 
         fn buttons(&mut self, window: isize) -> Result<Vec<(String, u32)>, Failure> {
             self.searchable(window)?;
+            if self.slow.contains(&window) {
+                self.advance(u64::from(TRANSACTION_TIMEOUT_MS));
+                return Err(Failure(TIMED_OUT.into()));
+            }
             self.did.push(format!("buttons\t{window}"));
             let ids = self.found(window, |thing| {
                 BUTTONS.iter().any(|(_, _, id)| *id == thing.automation_id)
@@ -2039,6 +2057,26 @@ mod tests {
         assert_eq!(play.steps(&["pass"; 5]), ["search\t501"]);
         play.pc.broken.clear();
         assert_eq!(play.steps(&["pass"; 5]), ["search\t501"]);
+    }
+
+    #[test]
+    fn a_new_meeting_window_whose_buttons_are_not_found_in_time_is_searched_again_two_seconds_later(
+    ) {
+        // It has a hang-up button, but the search for its seven buttons gets no answer in the ten seconds it has.
+        let mut play = meeting(TITLE, MIC, CAM, HAND, SHARE, CHAT);
+        play.pc.slow.push(501);
+        play.step("begin");
+        assert_eq!(play.step("pass"), ["search\t501", NOT_IN_A_MEETING]);
+        // Without a meeting the windows are looked through with every pass: not so after this. Five passes are the
+        // two seconds, which count from when the search gave up.
+        assert_eq!(passes_with_a_search(&mut play, 15), [4, 9, 14]);
+        // A line from the helper makes the next pass look, as always.
+        play.step("line\tnot a command");
+        assert_eq!(play.step("pass"), ["search\t501"]);
+        // When it answers it is the meeting, with the next look.
+        play.pc.slow.clear();
+        assert!(play.steps(&["pass"; 4]).is_empty());
+        assert_eq!(play.step("pass"), ["search\t501", "buttons\t501", &usual()]);
     }
 
     #[test]

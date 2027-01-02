@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- A stand-in for the window of a Microsoft Teams meeting, for a live test of edge-native's Teams bridge
+     (src/teams.rs): buttons with the ids and the names that Teams gives its own, which change when they are pressed.
+     Nothing of Teams is in it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stand-in meeting | Microsoft Teams</title>
+</head>
+<body>
+<div id="toolbar">
+  <button id="chat-button" aria-label="Chat">chat</button>
+  <button id="raisehands-button" aria-label="Raise">hand</button>
+  <button id="reaction-menu-button" aria-label="React">react</button>
+  <button id="video-button" aria-label="Turn camera on (Ctrl+Shift+O)">camera</button>
+  <button id="microphone-button" aria-pressed="false" aria-label="Mute mic (Ctrl+Shift+M)">microphone</button>
+  <button id="share-button" aria-label="Share (Ctrl+Shift+E)" disabled>share</button>
+  <button id="hangup-button" aria-label="Leave (Ctrl+Shift+H)">leave</button>
+</div>
+<div id="menu" hidden>
+  <button aria-label="Like">like</button>
+  <button aria-label="Heart">heart</button>
+  <div role="menuitem" tabindex="0" aria-label="Applause">applause</div>
+  <div role="menuitem" tabindex="0" aria-label="Surprised">surprised</div>
+  <button aria-label="Laugh">laugh</button>
+</div>
+<script>
+const button = (id) => document.getElementById(id);
+// Pressing a button changes its name to what the next press would do, as in Teams.
+const flips = {
+  'chat-button': ['Chat', 'Chat, 1 unread message'],
+  'raisehands-button': ['Raise', 'Lower hand'],
+  'video-button': ['Turn camera on (Ctrl+Shift+O)', 'Turn camera off (Ctrl+Shift+O)'],
+  'microphone-button': ['Mute mic (Ctrl+Shift+M)', 'Unmute mic (Ctrl+Shift+M)'],
+};
+for (const [id, [first, second]] of Object.entries(flips)) {
+  button(id).addEventListener('click', (event) => {
+    const it = event.currentTarget;
+    it.setAttribute('aria-label', it.getAttribute('aria-label') === first ? second : first);
+    if (it.hasAttribute('aria-pressed')) it.setAttribute('aria-pressed', String(it.getAttribute('aria-pressed') !== 'true'));
+  });
+}
+// The reactions are there a moment after their menu is asked for, and go when one is pressed.
+const menu = button('menu');
+button('reaction-menu-button').addEventListener('click', () => {
+  if (menu.hidden) setTimeout(() => { menu.hidden = false; }, 250);
+  else menu.hidden = true;
+});
+for (const reaction of menu.children) {
+  reaction.addEventListener('click', () => {
+    menu.hidden = true;
+    document.title = `${reaction.getAttribute('aria-label')} sent | Microsoft Teams`;
+  });
+}
+// The window stays when the call is over, without its buttons.
+button('hangup-button').addEventListener('click', () => {
+  button('toolbar').remove();
+  menu.remove();
+  document.title = 'Call ended | Microsoft Teams';
+});
+</script>
+</body>
+</html>

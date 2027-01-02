@@ -1,8 +1,8 @@
 [package]
 name = "edge-native"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
-description = "Small native helper for the Xeneon Edge widgets: presses a key combo with SendInput, bridges Windows' media controls, captures the sound for the visualizer, is the Deck's key sender, keeps the mouse off the Edge, lists, finds and opens apps for the App launcher, and covers the Edge with a dimmed wallpaper."
+description = "Small native helper for the Xeneon Edge widgets: presses a key combo with SendInput, bridges Windows' media controls, captures the sound for the visualizer, is the Deck's key sender, keeps the mouse off the Edge, lists, finds and opens apps for the App launcher, covers the Edge with a dimmed wallpaper, and reads and presses the buttons of a Teams meeting."
 publish = false
 
 [dependencies]
@@ -32,6 +32,7 @@ windows = { version = "0.101", features = [
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
     "Win32_System_Ole",
+    "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

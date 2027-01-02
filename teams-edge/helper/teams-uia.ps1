@@ -138,9 +138,10 @@ function Press-ById($id) {
 
 # Looks for a button in the reactions menu, which was just asked for, and presses it: every 150 ms for 2.5 seconds.
 # It is the button or menu item with this id. One with one of these names is only pressed when no reaction was in
-# the window by its id in all that time, and only at the last look: until the menu shows, the meeting window can
-# have other things with such a name (the chat has a "Like" on its messages). Whether one was pressed.
-function Press-InMenu($id, $names) {
+# the window by its id in all that time, only at the last look, and only when it was not in the window before the
+# menu was asked for ($before is what was): the meeting window can have other things with such a name (the chat has
+# a "Like" on its messages). Whether one was pressed.
+function Press-InMenu($id, $names, $before) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.ElapsedMilliseconds -lt 2500) {
     Start-Sleep -Milliseconds 150
@@ -151,7 +152,10 @@ function Press-InMenu($id, $names) {
     $n = [string]$c.Current.Name
     foreach ($want in $names) {
       if ($n -eq $want -or $n -like "$want reaction*" -or $n -like "*$want" -and $n.Length -lt 30) {
-        try { Press-El $c; return $true } catch { }
+        $new = $true
+        # What can't be compared counts as one that was there.
+        foreach ($was in $before) { try { if ($c.Equals($was)) { $new = $false; break } } catch { $new = $false; break } }
+        if ($new) { try { Press-El $c; return $true } catch { } }
         break
       }
     }
@@ -166,23 +170,29 @@ function Send-Reaction($type) {
   # Then the reaction is in the window, and is pressed without the React button, which Teams does not have there
   # meanwhile.
   $script:menuSeen = $false
-  $there = $false
-  try { $there = $script:win -and (Press-ById $REACT_IDS[$type]) } catch { }
+  $there = $false; $before = @()
+  try { if ($script:win) { $there = Press-ById $REACT_IDS[$type]; $before = $script:seen } } catch { }
   if ($there) { return }
   if (-not (Invoke-Btn 'react')) { return }
-  if (Press-InMenu $REACT_IDS[$type] $names) { return }
+  if (Press-InMenu $REACT_IDS[$type] $names $before) { return }
   Log "reaction '$(@($names)[0])' not found in the reactions menu"
   Invoke-Btn 'react' | Out-Null   # close the menu again
 }
 
 # The hand is a button of the meeting window, or one inside the reactions menu. It is looked for in the window
-# first, where it also is while that menu is open.
+# first, where it also is while that menu is open. The one that was found before may be gone with the menu it was in
+# (nothing can be read of it then): it is looked for again.
 function Raise-Hand {
+  if ($script:btn['hand']) {
+    $alive = $null
+    try { $alive = $script:btn['hand'].Current.IsEnabled } catch { }
+    if ($null -eq $alive) { $script:btn['hand'] = $null }
+  }
   if (-not $script:btn['hand']) { Refresh-Buttons }
   if ($script:btn['hand']) { [void](Invoke-Btn 'hand'); return }
   if (-not $script:btn['react']) { Log "no 'hand' button in the meeting window"; return }
   if (-not (Invoke-Btn 'react')) { return }
-  if (Press-InMenu $IDS['hand'] @()) { return }
+  if (Press-InMenu $IDS['hand'] @() @()) { return }
   Log "no 'hand' button in the reactions menu"
   Invoke-Btn 'react' | Out-Null   # close the menu again
 }

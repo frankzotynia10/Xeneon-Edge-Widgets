@@ -74,8 +74,8 @@ jobs:
       - name: Run the Node tests
         shell: pwsh
         run: |
-          foreach ($t in 'installer', 'edge-helper', 'edge-dashboard', 'discord-edge/helper', 'claude-edge', 'launcher-edge', 'apple-music-edge') { if (-not (Test-Path "$t/test/*.test.js")) { throw "No tests found in $t/test" } }
-          node --test "installer/test/*.test.js" "edge-helper/test/*.test.js" "edge-dashboard/test/*.test.js" "discord-edge/helper/test/*.test.js" "claude-edge/test/*.test.js" "launcher-edge/test/*.test.js" "apple-music-edge/test/*.test.js"
+          foreach ($t in 'installer', 'edge-helper', 'edge-dashboard', 'discord-edge/helper', 'claude-edge', 'launcher-edge', 'apple-music-edge', 'teams-edge') { if (-not (Test-Path "$t/test/*.test.js")) { throw "No tests found in $t/test" } }
+          node --test "installer/test/*.test.js" "edge-helper/test/*.test.js" "edge-dashboard/test/*.test.js" "discord-edge/helper/test/*.test.js" "claude-edge/test/*.test.js" "launcher-edge/test/*.test.js" "apple-music-edge/test/*.test.js" "teams-edge/test/*.test.js"
           if ($LASTEXITCODE -ne 0) { throw 'The Node tests failed' }
 
       # Runs inside edge-native/ because its .cargo/config.toml (static C runtime) only counts from there.

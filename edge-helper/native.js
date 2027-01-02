@@ -1,6 +1,6 @@
 // edge-native.exe, the small native program in ../edge-native: where it is, whether it or a PowerShell script runs
-// Apple Music's media bridge, its audio bridge, the Deck's key sender, the mouse lock, the App launcher's bridge and the
-// sleep cover, and keeping those running.
+// Apple Music's media bridge, its audio bridge, the Deck's key sender, the mouse lock, the App launcher's bridge, the
+// sleep cover and the Teams meeting bridge, and keeping those running.
 // Shared by the helpers and the dashboard, which use the exe.
 'use strict';
 const path = require('path');
@@ -98,6 +98,13 @@ const BRIDGES = {
     toRoot: ['..'], shell: ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass'], restartMs: 5000,
     scriptArgs: o => ['-ConfigPath', o.config],
     exeArgs: o => ['sleep', '--config', o.config],
+    exeCannot: () => null
+  },
+  // The buttons of the Teams meeting window, read and pressed: edge-native teams, or teams-uia.ps1. The Teams helper's.
+  teams: {
+    ...HELPERS, title: 'Teams bridge', name: 'Teams bridge', chooser: 'teamsBridgeChooser', runner: 'teamsBridge', script: 'teams-uia.ps1', own: [],
+    scriptArgs: () => [],
+    exeArgs: () => ['teams'],
     exeCannot: () => null
   }
 };
@@ -285,6 +292,10 @@ const launcherBridge = options => runBridge(BRIDGES.launcher, options);
 // The sleep cover takes config: the path of sleep.json. Its dir is the combined helper's folder (sleep-cover.js).
 const sleepCoverBridgeChooser = options => bridgeChooser(BRIDGES.sleepCover, options);
 const sleepCoverBridge = options => runBridge(BRIDGES.sleepCover, options);
+// The Teams meeting bridge takes no options of its own (teams-edge/helper/index.js).
+const teamsBridgeChooser = options => bridgeChooser(BRIDGES.teams, options);
+const teamsBridge = options => runBridge(BRIDGES.teams, options);
 
 module.exports = { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
-  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, sleepCoverBridgeChooser, sleepCoverBridge, dropFailedWrites };
+  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, sleepCoverBridgeChooser, sleepCoverBridge,
+  teamsBridgeChooser, teamsBridge, dropFailedWrites };

@@ -3,8 +3,9 @@
 // Two sources, best first:
 //  1. Teams' own "third-party app API" on ws://127.0.0.1:8124 (Settings > Privacy > Manage API).
 //     Not available on every PC/tenant - on this one Teams never opens it.
-//  2. UI Automation on the Teams meeting window (teams-uia.ps1): reads the mic/camera/hand/share
-//     buttons and presses them directly. Works whenever a meeting window is open.
+//  2. UI Automation on the Teams meeting window (via edge-native.exe, or teams-uia.ps1 without it):
+//     reads the mic/camera/hand/share buttons and presses them directly. Works whenever a meeting
+//     window is open.
 // Pairing (API only): the first button press in a meeting asks you to allow "Edge Widget" in Teams.
 'use strict';
 // Runs standalone (`node index.js`) or loaded by the combined Edge helper (edge-helper/index.js).
@@ -17,6 +18,7 @@ const readline = require('readline');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
 const graph = require('./graph');
+const { teamsBridge } = require('../../edge-helper/native.js');
 const { WebSocketServer } = WebSocket;
 
 const DIR = __dirname;
@@ -24,8 +26,9 @@ const CONFIG_PATH = path.join(DIR, 'config.json');
 const TOKEN_PATH = path.join(DIR, 'token.json');
 const LOG_PATH = path.join(DIR, 'helper.log');
 
+// A byte order mark in front, which Notepad and PowerShell can put there, is left out.
 let config = {};
-try { config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { /* defaults */ }
+try { config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8').replace(/^\uFEFF/, '')); } catch { /* defaults */ }
 const PORT = config.port || 6793;
 const TEAMS_URL = config.teamsUrl || 'ws://127.0.0.1:8124';
 const APP = { manufacturer: 'Frank', device: 'Xeneon Edge', app: 'Edge Widget', 'app-version': '1.0' };
@@ -190,34 +193,33 @@ function onTeamsMessage(raw) {
 }
 
 // ---------- UI Automation bridge (fallback when the API isn't available) ----------
-let uia = null, uiaLast = null, uiaStopping = false;
-function startUia() {
-  const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(DIR, 'teams-uia.ps1')],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  uia = proc;
-  readline.createInterface({ input: proc.stdout }).on('line', line => {
-    let m; try { m = JSON.parse(line); } catch { return; }
-    if (m.type === 'log') return log('uia:', m.msg);
-    if (m.type === 'meeting') {
-      const was = uiaLast && uiaLast.inMeeting;
-      uiaLast = m;
-      if (m.inMeeting && !was) log(`Meeting window found: ${m.title}`);
-      if (!m.inMeeting && was) log('Meeting window closed');
-      applyUia();
-    }
-  });
-  readline.createInterface({ input: proc.stderr }).on('line', l => { if (l.trim()) log('uia stderr:', l.trim()); });
-  proc.on('exit', code => {
-    uia = null;
-    if (uiaStopping) return;
-    log(`UI Automation bridge exited (code ${code}), restarting in 3s`);
-    setTimeout(startUia, 3000);
-  });
-}
+// edge-native.exe (edge-native teams) when it's there, else the PowerShell script teams-uia.ps1: both take and print
+// the same lines. teamsBridge (edge-helper/native.js) picks what runs it, starts it, and starts it again when it
+// stops. This only hands it the real spawn and timer, and reads what a bridge that started says.
+let uiaLast = null, uiaStopping = false;
+const uia = teamsBridge({
+  dir: DIR, native: config.native, exists: fs.existsSync, log, stopping: () => uiaStopping, spawn, setTimeout,
+  started(child) {
+    readline.createInterface({ input: child.stdout }).on('line', line => {
+      let m; try { m = JSON.parse(line); } catch { return; }
+      if (m.type === 'log') return log('uia:', m.msg);
+      if (m.type === 'meeting') {
+        const was = uiaLast && uiaLast.inMeeting;
+        uiaLast = m;
+        if (m.inMeeting && !was) log(`Meeting window found: ${m.title}`);
+        if (!m.inMeeting && was) log('Meeting window closed');
+        applyUia();
+      }
+    });
+    readline.createInterface({ input: child.stderr }).on('line', l => { if (l.trim()) log('uia stderr:', l.trim()); });
+  }
+});
 function uiaSend(cmd) {
-  if (!uia || !uia.stdin.writable) return log(`Can't ${cmd}: UI Automation bridge not running`);
+  const child = uia.child();
+  // A process without a pid is one that could not be launched, which Node has yet to report.
+  if (!child || child.pid === undefined || !child.stdin.writable) return log(`Can't ${cmd}: UI Automation bridge not running`);
   log(`Action (uia): ${cmd}`);
-  uia.stdin.write(cmd + '\n');
+  child.stdin.write(cmd + '\n');
 }
 function applyUia() {
   if (state.source === 'api') return;          // the official API wins when it's available
@@ -243,7 +245,7 @@ state.calendar = graph.publicState();
 graph.start({ log: (...a) => log(...a), onChange: () => { state.calendar = graph.publicState(); broadcast(); } });
 
 startServers();
-startUia();
+uia.start();
 state.status = 'waiting';
 state.paired = !!loadToken();
 connectTeams();
@@ -256,5 +258,7 @@ if (!HOSTED) {
 module.exports = { stop() {
   clearTimeout(retryTimer); try { if (teams) teams.close(); } catch { /* ignore */ }
   graph.stop();
-  uiaStopping = true; if (uia) { try { uia.stdin.end(); uia.kill(); } catch { /* ignore */ } }
+  uiaStopping = true;
+  const child = uia.child();
+  if (child) { try { child.stdin.end(); child.kill(); } catch { /* ignore */ } }
 } };

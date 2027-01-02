@@ -5,7 +5,8 @@ const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('node:events');
 const { findNative, mediaBridgeChooser, mediaBridge, audioBridgeChooser, audioBridge, deckBridgeChooser, deckBridge,
-  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, sleepCoverBridgeChooser, sleepCoverBridge, dropFailedWrites } = require('../native');
+  mouseLockBridgeChooser, mouseLockBridge, launcherBridgeChooser, launcherBridge, sleepCoverBridgeChooser, sleepCoverBridge,
+  teamsBridgeChooser, teamsBridge, dropFailedWrites } = require('../native');
 
 const ROOT = path.resolve('app');   // never read or written: the exists check is a fake too
 const DIR = path.join(ROOT, 'apple-music-edge', 'helper');
@@ -872,7 +873,7 @@ test('dropFailedWrites: a process without a stdin is left alone', () => {
 
 // The same for both bridges: only the name in the log differs.
 for (const [runner, Title, name, setupOf, pid] of [['mediaBridge', 'Media bridge', 'media bridge', bridgeSetup, 1000], ['audioBridge', 'Audio bridge', 'audio bridge', audioBridgeSetup, 2000],
-  ['launcherBridge', 'App launcher bridge', 'app launcher bridge', launcherBridgeSetup, 3000]]) {
+  ['launcherBridge', 'App launcher bridge', 'app launcher bridge', launcherBridgeSetup, 3000], ['teamsBridge', 'Teams bridge', 'Teams bridge', teamsBridgeSetup, 4000]]) {
   const lost = `${Title}: a line written to it was lost: write EPIPE`;
 
   test(`${runner}: a line written to a bridge that has just died is lost, logged once, and the bridge is started again as before`, () => {
@@ -1505,21 +1506,24 @@ const LAUNCHER = path.join(ROOT, 'launcher-edge', 'helper');
 const launcherScriptArgs = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(LAUNCHER, 'launcher.ps1')];
 
 // As bridgeSetup above, for the App launcher's bridge.
-function launcherBridgeSetup({ files = [INSTALLED], native } = {}) {
+function launcherBridgeSetup(options) { return helperBridgeSetup(launcherBridge, LAUNCHER, 3000, options); }
+
+// As bridgeSetup above, for a helper's bridge that takes no options of its own. Its processes get the pids from `pid` on.
+function helperBridgeSetup(runner, dir, pid, { files = [INSTALLED], native } = {}) {
   const b = { files, stopping: false, time: 0, logs: [], exe: 'ok', script: 'ok', spawned: [], started: [], timers: [], lateErrors: [], spawnedWhileStopping: 0 };
   const spawn = (file, args, options) => {
     if (b.stopping) b.spawnedWhileStopping++;
     const kind = file === 'powershell.exe' ? 'script' : 'exe';
     if (b[kind] === 'throw') throw new Error(`spawn ${file} UNKNOWN`);
     const child = new EventEmitter();
-    Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? 3000 + b.spawned.length : undefined });
+    Object.assign(child, { kind, file, args, options, alive: b[kind] === 'ok', pid: b[kind] === 'ok' ? pid + b.spawned.length : undefined });
     if (!b.noStdin) child.stdin = fakeStdin();
     b.spawned.push(child);
     if (!child.alive) b.lateErrors.push(() => child.emit('error', new Error(`spawn ${file} ENOENT`)));
     return child;
   };
-  b.bridge = launcherBridge({
-    dir: LAUNCHER, native, exists: p => b.files.includes(p), log: (...a) => b.logs.push(a.join(' ')), stopping: () => b.stopping, now: () => b.time,
+  b.bridge = runner({
+    dir, native, exists: p => b.files.includes(p), log: (...a) => b.logs.push(a.join(' ')), stopping: () => b.stopping, now: () => b.time,
     spawn, setTimeout: (fn, ms) => { b.timers.push({ at: b.time + ms, ms, fn }); },
     started: child => { b.started.push(child); }
   });
@@ -1638,4 +1642,92 @@ test('sleepCoverBridge: a misspelled or missing option is refused, and so is ano
   }
   assert.throws(() => sleepCoverBridge({ ...sleepOptions, spawn: () => {}, setTimeout: () => {} }), /sleepCoverBridge: option "started" must be a function/);
   for (const other of [launcherBridgeChooser, mediaBridgeChooser]) assert.throws(() => other({ ...sleepOptions, appMatch: 'a' }), /unknown option "config"/);
+});
+
+// ---------- the Teams meeting bridge ----------
+// The Teams helper's. What the helper sends it and makes of its lines is tested in teams-edge/test.
+
+const TEAMS = path.join(ROOT, 'teams-edge', 'helper');
+const teamsScriptArgs = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(TEAMS, 'teams-uia.ps1')];
+function teamsBridgeSetup(options) { return helperBridgeSetup(teamsBridge, TEAMS, 4000, options); }
+
+test('teamsBridge: starts the exe, installed or built, hands the process to the helper and logs how it runs', () => {
+  for (const [files, native] of [[[INSTALLED, BUILT], undefined], [[BUILT], true]]) {
+    const b = teamsBridgeSetup({ files, native });
+    b.bridge.start();
+    const [child] = b.spawned;
+    assert.deepEqual([child.file, child.args, child.options], [files[0], ['teams'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+    assert.strictEqual(b.bridge.child(), child);
+    assert.deepEqual(b.started, [child]);
+    // The line CI looks for in the installed helper's log (installer/smoke-test.ps1).
+    assert.deepEqual(b.logs, ['Started Teams bridge (pid 4000) via edge-native']);
+  }
+});
+
+test('teamsBridge: without the exe, or with native: false, it starts the script exactly as before', () => {
+  for (const options of [{ files: [] }, { native: false }]) {
+    const b = teamsBridgeSetup(options);
+    b.bridge.start();
+    const [child] = b.spawned;
+    assert.deepEqual([child.file, child.args, child.options], ['powershell.exe', teamsScriptArgs, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }]);
+    assert.deepEqual(b.logs, ['Started Teams bridge (pid 4000) via powershell']);
+  }
+});
+
+test('teamsBridge: an exe that appears later is picked up at the next start', () => {
+  const b = teamsBridgeSetup({ files: [] });
+  b.bridge.start();
+  b.files = [INSTALLED];
+  b.exit(b.spawned[0]);
+  assert.deepEqual(b.logs.at(-1), 'Teams bridge exited (code 1), restarting in 3s');
+  assert.deepEqual(b.timers.map(t => t.ms), [3000]);
+  b.tick();
+  assert.deepEqual(b.spawned.map(c => c.kind), ['script', 'exe']);
+});
+
+test('teamsBridge: an exe that fails to launch is replaced by the script right away, for good, whichever way it fails', () => {
+  for (const how of ['throw', 'nopid']) {
+    const b = teamsBridgeSetup();
+    b.exe = how;
+    b.bridge.start();
+    if (how === 'nopid') b.lateError();
+    const script = b.spawned.at(-1);
+    assert.deepEqual([script.file, script.args], ['powershell.exe', teamsScriptArgs]);
+    assert.deepEqual(b.started, [script]);
+    assert.match(b.logs[0], /^Teams bridge failed to launch via edge-native, using powershell instead: spawn /);
+    b.exe = 'ok';
+    b.exit(script);
+    b.tick();
+    assert.equal(b.spawned.at(-1).file, 'powershell.exe');
+  }
+});
+
+test('teamsBridge: an exe that stops three times within 10 seconds is replaced by the script', () => {
+  const b = teamsBridgeSetup();
+  b.bridge.start();
+  for (let i = 0; i < 3; i++) { b.exit(b.bridge.child(), 1, 200); b.tick(); }
+  assert.deepEqual(b.spawned.map(c => c.kind), ['exe', 'exe', 'exe', 'script']);
+  assert.match(b.logs.at(-2), /^Teams bridge: edge-native stopped within 10s of starting, 3 times in a row\. PowerShell \(teams-uia\.ps1\) runs it from here on, until the helper restarts$/);
+  // An exe that ran for longer in between keeps its place.
+  const c = teamsBridgeSetup();
+  c.bridge.start();
+  for (const ms of [200, 200, 11 * SECOND, 200, 200]) { c.exit(c.bridge.child(), 1, ms); c.tick(); }
+  assert.deepEqual(c.spawned.map(x => x.kind), ['exe', 'exe', 'exe', 'exe', 'exe', 'exe']);
+});
+
+test('teamsBridge: nothing is started while the helper is stopping', () => {
+  const b = teamsBridgeSetup();
+  b.bridge.start();
+  b.stopping = true;
+  b.exit(b.spawned[0], null);
+  assert.deepEqual([b.spawned.length, b.timers.length, b.logs.length], [1, 0, 1]);
+});
+
+test('teamsBridge: a misspelled or missing option is refused, and so is another bridge\'s own', () => {
+  const good = { dir: TEAMS, native: undefined, exists: () => true, log: () => {}, stopping: () => false };
+  assert.doesNotThrow(() => teamsBridgeChooser(good));
+  for (const wrong of ['nativ', 'process', 'appMatch', 'bands', 'screen', 'config']) assert.throws(() => teamsBridgeChooser({ ...good, [wrong]: 1 }), new RegExp(`teamsBridgeChooser: unknown option "${wrong}"`));
+  const { native: _, ...withoutNative } = good;
+  assert.throws(() => teamsBridgeChooser(withoutNative), /teamsBridgeChooser: option "native" is missing/);
+  assert.throws(() => teamsBridge({ ...good, spawn: () => {}, setTimeout: () => {} }), /teamsBridge: option "started" must be a function/);
 });

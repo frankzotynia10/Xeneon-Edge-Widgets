@@ -1,0 +1,170 @@
+<!doctype html>
+<!-- A stand-in for the window of a Microsoft Teams meeting, for the live tests of edge-native's Teams bridge
+     (src/teams.rs) and of the script it replaces. Nothing of Teams is in it. It has what was seen in a meeting
+     window of Teams through UI Automation:
+     - the buttons with Teams' ids and names. The microphone, the camera and Leave are plain buttons. Share, Chat and
+       React have aria-expanded, so they can only be opened and closed, and so has Leave while the screen is shared
+     - more buttons of that kind that are none of the bridge's (Settings and more, People, More options and others):
+       it must never press them
+     - the reactions are buttons with ids in a menu, and the button for the hand is in that menu too
+     - while the reactions menu or the share tray is open, nothing of the toolbar is there
+     - two buttons named "Like" and "Love" that are no reactions, as the messages of a chat have them. They are there
+       all the time, and first in the page: a reaction must never be taken for them
+     What is its own: every click is written down in the name of the button "stand-in-record", which is disabled. The
+     toolbar is made anew when the camera is pressed. A key that comes is in the title from then on. The "&" in the
+     title is one that the script says nothing of. A reaction or the hand closes the menu 300 ms later, and "Screen"
+     in the share tray starts the sharing; the toolbar is back a moment after that. The button for the hand has its
+     new name 200 ms after it is pressed, not at once: the look that follows a press reads the old one.
+     With ?older at the end of its address the hand is a switch in the toolbar and Share is a plain button that is
+     disabled, as this page had them before. Chat is disabled too, and the reactions have no ids of Teams': only
+     their names say what they are. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stand-in Q&amp;A | Microsoft Teams</title>
+</head>
+<body>
+<div id="messages">
+  <button id="stand-in-message-like" aria-label="Like">like a message</button>
+  <button id="stand-in-message-love" aria-label="Love">love a message</button>
+</div>
+<div role="toolbar" id="horizontalMiddleEnd" aria-label="Meeting controls">
+  <div><button id="more-options-header" aria-expanded="false" aria-label="Settings and more">settings</button></div>
+  <div>
+    <button id="microphone-button" aria-label="Unmute mic">microphone</button>
+    <button id="audio-button-configure" aria-expanded="false" aria-label="Open audio options">audio</button>
+  </div>
+  <div>
+    <button id="video-button" aria-label="Turn camera on">camera</button>
+    <button id="video-button-configure" aria-expanded="false" aria-label="Open video options">video</button>
+  </div>
+  <button id="share-button" aria-expanded="false" aria-label="Share">share</button>
+  <div><button id="chat-button" aria-expanded="false" aria-label="Chat">chat</button></div>
+  <div><button id="roster-button" aria-expanded="false" aria-label="People">people</button></div>
+  <div><button id="meeting-collab-button" aria-expanded="false" aria-label="Copilot">copilot</button></div>
+  <div><button id="organizer-control-button" aria-expanded="false" aria-label="Meeting controls">controls</button></div>
+  <div><button id="reaction-menu-button" aria-expanded="false" aria-label="React">react</button></div>
+  <div><button id="callingButtons-showMoreBtn" aria-expanded="false" aria-label="More">more</button></div>
+  <div>
+    <button id="hangup-button" aria-label="Leave">leave</button>
+    <button id="hangup-button-more-options" aria-expanded="false" aria-label="More options">more options</button>
+  </div>
+</div>
+<div id="menu" hidden>
+  <button id="like-button" aria-label="Like">like</button>
+  <button id="heart-button" aria-label="Love">love</button>
+  <button id="applause-button" aria-label="Applause">applause</button>
+  <button id="laugh-button" aria-label="Laugh">laugh</button>
+  <button id="surprised-button" aria-label="Surprised">surprised</button>
+  <button id="raisehands-button" aria-label="Raise">hand</button>
+</div>
+<div id="tray" hidden><button id="stand-in-screen" aria-label="Screen">screen</button></div>
+<div id="chat" hidden><button id="stand-in-send" aria-label="Send">send</button></div>
+<button id="stand-in-record" disabled aria-label="Clicked:">record</button>
+<script>
+const element = (id) => document.getElementById(id);
+const menu = element('menu');
+const tray = element('tray');
+const chat = element('chat');
+const older = location.search === '?older';
+if (older) {
+  const hand = element('raisehands-button');
+  hand.setAttribute('aria-pressed', 'false');
+  element('horizontalMiddleEnd').append(hand);
+  element('share-button').removeAttribute('aria-expanded');
+  element('share-button').disabled = true;
+  element('chat-button').disabled = true;
+  for (const it of menu.querySelectorAll('button')) it.id = it.id.replace(/^(.*)-button$/, 'older-$1');
+}
+// How long the menu and the tray take to be there once they are asked for, and the toolbar to be back after them.
+const OPENS_AFTER = 250;
+const BACK_AFTER = 1500;
+// How long the hand's button keeps its name after a press, and the menu stays after one of its buttons was pressed.
+const RENAMED_AFTER = 200;
+const CLOSES_AFTER = 300;
+const clicked = [];
+let sharing = false;
+// The bridge presses no key. One that comes all the same is in the title from then on.
+let keys = '';
+const title = (text) => { document.title = `${text}${keys} | Microsoft Teams`; };
+document.addEventListener('keydown', () => { keys = ', and a key came'; title('Stand-in Q&A'); });
+// Pressing a button changes its name to what the next press would do, as in Teams.
+const flip = (it, first, second) => {
+  it.setAttribute('aria-label', it.getAttribute('aria-label') === first ? second : first);
+  if (it.hasAttribute('aria-pressed')) it.setAttribute('aria-pressed', String(it.getAttribute('aria-pressed') !== 'true'));
+};
+const open = (id, is) => { element(id).setAttribute('aria-expanded', String(is)); };
+// With the toolbar hidden, nothing of it is there for UI Automation.
+const toolbar = (shown) => { const it = element('horizontalMiddleEnd'); if (it) it.hidden = !shown; };
+// A press is heard by the page, not by the button: the buttons of the toolbar are not the same ones for long.
+document.addEventListener('click', (event) => {
+  const it = event.target.closest('button');
+  if (!it) return;
+  clicked.push(it.id);
+  element('stand-in-record').setAttribute('aria-label', `Clicked: ${clicked.join(' ')}.`);
+  if (it.parentElement === menu) {
+    if (it.id === 'raisehands-button') setTimeout(() => flip(it, 'Raise', 'Lower'), RENAMED_AFTER);
+    setTimeout(() => { menu.hidden = true; open('reaction-menu-button', false); }, CLOSES_AFTER);
+    setTimeout(() => toolbar(true), CLOSES_AFTER + BACK_AFTER);
+    return;
+  }
+  switch (it.id) {
+    case 'microphone-button':
+      flip(it, 'Unmute mic', 'Mute mic');
+      break;
+    case 'video-button': {
+      flip(it, 'Turn camera on', 'Turn camera off');
+      // Teams draws its toolbar again at times. Here that is when the camera is pressed: the buttons are new ones
+      // then, and the old ones are gone.
+      const old = element('horizontalMiddleEnd');
+      old.replaceWith(old.cloneNode(true));
+      break;
+    }
+    case 'raisehands-button':
+      setTimeout(() => flip(it, 'Raise', 'Lower'), RENAMED_AFTER);
+      break;
+    case 'chat-button': {
+      const is = it.getAttribute('aria-expanded') !== 'true';
+      open(it.id, is);
+      chat.hidden = !is;
+      break;
+    }
+    case 'reaction-menu-button':
+      open(it.id, true);
+      setTimeout(() => { menu.hidden = false; toolbar(false); }, OPENS_AFTER);
+      break;
+    case 'share-button':
+      if (sharing) {
+        sharing = false;
+        it.setAttribute('aria-label', 'Share');
+        // A new button: Edge goes on saying that one can be opened after its aria-expanded is taken away.
+        const leave = element('hangup-button').cloneNode(true);
+        leave.removeAttribute('aria-expanded');
+        element('hangup-button').replaceWith(leave);
+      } else {
+        open(it.id, true);
+        setTimeout(() => { tray.hidden = false; toolbar(false); }, OPENS_AFTER);
+      }
+      break;
+    case 'stand-in-screen':
+      tray.hidden = true;
+      sharing = true;
+      open('share-button', false);
+      element('share-button').setAttribute('aria-label', 'Stop sharing');
+      element('hangup-button').setAttribute('aria-expanded', 'false');
+      setTimeout(() => toolbar(true), BACK_AFTER);
+      break;
+    case 'hangup-button':
+      // The window stays when the call is over, without its buttons.
+      element('horizontalMiddleEnd').remove();
+      menu.remove();
+      tray.remove();
+      chat.remove();
+      title('Call ended');
+      break;
+    default:
+  }
+});
+</script>
+</body>
+</html>

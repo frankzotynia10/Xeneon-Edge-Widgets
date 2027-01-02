@@ -7,6 +7,7 @@
 //   edge-native mouselock [--width <N>] [--height <N>]   (keeps the mouse off the Edge; runs until stdin closes)
 //   edge-native launcher                     (the App launcher's bridge; runs until stdin closes)
 //   edge-native sleep --config <sleep.json>  (the cover over the Edge; runs until stdin closes)
+//   edge-native teams                        (the Teams meeting bridge; runs until stdin closes)
 // sendkeys presses a key combo via SendInput using hardware scan codes, like discord-edge/helper/sendkeys.ps1.
 // Exit codes: 0 = sent, 1 = SendInput failed, 2 = bad arguments (nothing is pressed).
 // smtc reports the player's state from Windows' media controls and passes commands on to it, like
@@ -24,6 +25,9 @@
 // sleep covers the Edge with a dimmed wallpaper and a faint clock when it is asked to, on stdin or with a hotkey, like
 // edge-helper/sleep.ps1. It runs without such a screen and without the file too. Exit codes: as for smtc; 0 is also for
 // the line "quit".
+// teams reads the buttons of the Microsoft Teams meeting window through UI Automation and presses them, like
+// teams-edge/helper/teams-uia.ps1. It runs without Teams too, and waits for a meeting. Exit codes: as for smtc; 0 is
+// also for a bridge that ends itself to be started again.
 
 mod audio;
 mod battery;
@@ -40,6 +44,7 @@ mod sendkeys;
 mod sleep;
 mod smtc;
 mod spectrum;
+mod teams;
 mod text;
 
 use std::ffi::OsString;
@@ -47,7 +52,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)\n       edge-native deck   (the Deck's key sender; takes no arguments)\n       edge-native mouselock [--width <1-65535>] [--height <1-65535>]   (keeps the mouse off the screen of that size; 2560 and 720 by default)\n       edge-native launcher   (the App launcher's bridge; takes no arguments)\n       edge-native sleep --config <file>   (the cover over the Edge; the file is its sleep.json, which may be missing)";
+const USAGE: &str = "usage: edge-native --version\n       edge-native sendkeys <vk> <vk> ...   (decimal virtual-key codes 1-254, modifiers first)\n       edge-native smtc [--app-match <names>]   (media bridge; names separated by |, default AppleMusic|iTunes|apple-music-rust)\n       edge-native audio [--bands <1-256>] [--process-match <names>]   (audio bridge; 48 bars and AppleMusic|AMPLibraryAgent|iTunes|apple-music-rust by default)\n       edge-native deck   (the Deck's key sender; takes no arguments)\n       edge-native mouselock [--width <1-65535>] [--height <1-65535>]   (keeps the mouse off the screen of that size; 2560 and 720 by default)\n       edge-native launcher   (the App launcher's bridge; takes no arguments)\n       edge-native sleep --config <file>   (the cover over the Edge; the file is its sleep.json, which may be missing)\n       edge-native teams   (the Teams meeting bridge; takes no arguments)";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -63,6 +68,8 @@ enum Command {
     Launcher,
     /// Where sleep.json is.
     Sleep(PathBuf),
+    /// The name of the process whose windows are looked at.
+    Teams(String),
 }
 
 /// Writes one line and flushes it. Never panics: println! and eprintln! panic on a failed write (a closed pipe is
@@ -103,6 +110,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
         Some("mouselock") => mouselock::parse_args(args).map(Command::MouseLock),
         Some("launcher") => launcher::parse_args(args).map(|()| Command::Launcher),
         Some("sleep") => sleep::parse_args(args).map(Command::Sleep),
+        Some("teams") => teams::parse_args(args).map(Command::Teams),
         Some(other) => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -128,6 +136,7 @@ fn main() -> ExitCode {
         Ok(Command::MouseLock(size)) => return mouselock::run(size),
         Ok(Command::Launcher) => return launcher::run(),
         Ok(Command::Sleep(config)) => return sleep::run(config),
+        Ok(Command::Teams(process)) => return teams::run(process),
         Err(message) => return bad_arguments(&message),
     };
     // Every key is checked before the first one is pressed.
@@ -143,8 +152,8 @@ fn main() -> ExitCode {
 }
 
 // These tests cover argument handling and the output helper only. Nothing here may call SendInput, press a key,
-// talk to a media player, open a sound device, ask a mouse for its battery, set a mouse hook, open an app
-// or cover a screen.
+// talk to a media player, open a sound device, ask a mouse for its battery, set a mouse hook, open an app,
+// cover a screen or look at a window of Teams.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +232,11 @@ mod tests {
                 "--config".into(),
                 lone_surrogate.clone(),
             ],
+            vec![
+                OsString::from("teams"),
+                "--process".into(),
+                lone_surrogate.clone(),
+            ],
         ] {
             let parsed = unicode_args(args).and_then(parse_args);
             assert!(
@@ -286,6 +300,9 @@ mod tests {
         assert!(parse(&["Sleep"]).is_err());
         assert!(parse(&["wake"]).is_err());
         assert!(parse(&["--config", "sleep.json"]).is_err());
+        assert!(parse(&["Teams"]).is_err());
+        assert!(parse(&["teams-uia"]).is_err());
+        assert!(parse(&["--process", "ms-teams"]).is_err());
     }
 
     #[test]
@@ -345,6 +362,39 @@ mod tests {
             &["sleep", "--config=sleep.json"],
             &["sleep", "--help"],
             &["sleep", ""],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn teams_looks_at_teams_by_default() {
+        assert_eq!(parse(&["teams"]), Ok(Command::Teams("ms-teams".into())));
+    }
+
+    #[test]
+    fn teams_takes_the_name_of_another_process_for_the_tests() {
+        for name in ["msedge", "MS-Teams", "my app", "--process"] {
+            assert_eq!(
+                parse(&["teams", "--process", name]),
+                Ok(Command::Teams(name.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn teams_refuses_anything_else() {
+        for bad in [
+            &["teams", "mute"][..],
+            &["teams", ""],
+            &["teams", "--help"],
+            &["teams", "--process"],
+            &["teams", "--process", ""],
+            &["teams", "--process", "msedge", "more"],
+            &["teams", "--process", "a", "--process", "b"],
+            &["teams", "--Process", "msedge"],
+            &["teams", "--process=msedge"],
+            &["teams", "teams"],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }

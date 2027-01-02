@@ -3,6 +3,10 @@
 # Reads the meeting window's buttons (stable ids like microphone-button / hangup-button) and
 # invokes them directly: it sends no keystrokes and asks for no focus. (Whether Teams then brings its
 # window to the front is up to Teams: a test page in Edge does.)
+# Seen in Teams: Share, Chat and React can only be opened and closed (ExpandCollapse), and so can Leave while
+# the screen is shared. The hand is inside the reactions menu, and only in the window while that is open. While
+# that menu or the share tray is open the window has none of the other buttons, so "not in a meeting" is said
+# until the window is searched again.
 #
 # stdout: {"type":"meeting", inMeeting, title, isMuted, isVideoOn, isHandRaised, isSharing, can...}
 #         {"type":"log", msg}
@@ -20,7 +24,9 @@ function Log($m) { Emit ([ordered]@{ type = 'log'; msg = $m }) }
 
 $IDS = @{ mute = 'microphone-button'; video = 'video-button'; hand = 'raisehands-button'; react = 'reaction-menu-button';
           chat = 'chat-button'; share = 'share-button'; leave = 'hangup-button' }
-$REACT_NAMES = @{ like = 'Like'; love = 'Heart'; applause = 'Applause'; wow = 'Surprised'; laugh = 'Laugh' }
+# The reactions in Teams' menu: the id of each, and the names it goes by where none has that id (the first is Teams' own).
+$REACT_IDS = @{ like = 'like-button'; love = 'heart-button'; applause = 'applause-button'; wow = 'surprised-button'; laugh = 'laugh-button' }
+$REACT_NAMES = @{ like = 'Like'; love = 'Love', 'Heart'; applause = 'Applause'; wow = 'Surprised'; laugh = 'Laugh' }
 
 $script:win = $null; $script:btn = @{}; $script:lastScan = [DateTime]::MinValue
 
@@ -55,6 +61,14 @@ function Refresh-Buttons {
 function Name-Of($k) { try { if ($script:btn[$k]) { return [string]$script:btn[$k].Current.Name } } catch { } return '' }
 function Enabled-Of($k) { try { if ($script:btn[$k]) { return [bool]$script:btn[$k].Current.IsEnabled } } catch { } return $false }
 
+# What is said of the hand: the name of its button and whether it can be pressed. Where the button is inside the
+# reactions menu it can't be read while that menu is closed: the hand is then said to be down, and to be raisable
+# when the menu can be opened.
+function Hand-State {
+  if ($script:btn['hand']) { return @{ Name = (Name-Of 'hand'); Can = (Enabled-Of 'hand') } }
+  return @{ Name = ''; Can = (Enabled-Of 'react') }
+}
+
 function Read-State {
   # re-find the meeting window every couple of seconds (it appears/disappears with calls)
   if (-not $script:win -or ([DateTime]::Now - $script:lastScan).TotalSeconds -ge 2) {
@@ -66,7 +80,8 @@ function Read-State {
   if (-not $script:win) { return [ordered]@{ type = 'meeting'; inMeeting = $false } }
   try { $title = [string]$script:win.Current.Name } catch { $script:win = $null; return [ordered]@{ type = 'meeting'; inMeeting = $false } }
   $title = $title -replace '\s*\|\s*Microsoft Teams\s*$', ''
-  $mic = Name-Of 'mute'; $cam = Name-Of 'video'; $hand = Name-Of 'hand'; $share = Name-Of 'share'; $chat = Name-Of 'chat'
+  $handState = Hand-State
+  $mic = Name-Of 'mute'; $cam = Name-Of 'video'; $hand = $handState.Name; $share = Name-Of 'share'; $chat = Name-Of 'chat'
   return [ordered]@{
     type = 'meeting'; inMeeting = $true; title = $title
     isMuted = [bool]($mic -match '^(?i)unmute')
@@ -74,40 +89,77 @@ function Read-State {
     isHandRaised = [bool]($hand -match '(?i)lower')
     isSharing = [bool]($share -match '(?i)stop')
     hasUnreadMessages = [bool]($chat -match '(?i)unread|new message')
-    canToggleMute = (Enabled-Of 'mute'); canToggleVideo = (Enabled-Of 'video'); canToggleHand = (Enabled-Of 'hand')
+    canToggleMute = (Enabled-Of 'mute'); canToggleVideo = (Enabled-Of 'video'); canToggleHand = $handState.Can
     canReact = (Enabled-Of 'react'); canToggleChat = (Enabled-Of 'chat'); canToggleShareTray = (Enabled-Of 'share'); canLeave = (Enabled-Of 'leave')
     raw = [ordered]@{ mic = $mic; cam = $cam; hand = $hand; share = $share; chat = $chat }
   }
+}
+
+# Presses a button or a menu item the first way it takes: as a button (Invoke), as a switch (Toggle), or by opening
+# and closing it (ExpandCollapse). Teams' Share, Chat and React buttons take only the last: they are opened when they
+# are closed or half open, and closed when they are open. Throws when it takes none of the three.
+function Press-El($e) {
+  $p = $null
+  try { $p = $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern) } catch { }
+  if ($p) { $p.Invoke(); return }
+  try { $p = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern) } catch { }
+  if ($p) { $p.Toggle(); return }
+  $p = $e.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+  $open = $p.Current.ExpandCollapseState
+  if ($open -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) { $p.Collapse() }
+  elseif ($open -eq [System.Windows.Automation.ExpandCollapseState]::LeafNode) { throw 'Unsupported Pattern.' }
+  else { $p.Expand() }
 }
 
 function Invoke-Btn($k) {
   $e = $script:btn[$k]
   if (-not $e) { Refresh-Buttons; $e = $script:btn[$k] }
   if (-not $e) { Log "no '$k' button in the meeting window"; return $false }
-  try {
-    $p = $null
-    try { $p = $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern) } catch { }
-    if ($p) { $p.Invoke(); return $true }
-    $t = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $t.Toggle(); return $true
-  } catch { Log "couldn't press '$k': $($_.Exception.Message)"; Refresh-Buttons; return $false }
+  try { Press-El $e; return $true }
+  catch { Log "couldn't press '$k': $($_.Exception.Message)"; Refresh-Buttons; return $false }
 }
 
-function Send-Reaction($type) {
-  $want = $REACT_NAMES[$type]
-  if (-not $want) { return }
-  if (-not (Invoke-Btn 'react')) { return }
+# Looks for a button in the reactions menu, which was just asked for, and presses it: every 150 ms for 2.5 seconds.
+# It is the button or menu item with this id, or, while nothing has that id, one with one of these names.
+# Whether it was pressed.
+function Press-InMenu($id, $names) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.ElapsedMilliseconds -lt 2500) {
     Start-Sleep -Milliseconds 150
     $cands = $script:win.FindAll($TS::Descendants, (Cond $AE::ControlTypeProperty $CT::Button)) + $script:win.FindAll($TS::Descendants, (Cond $AE::ControlTypeProperty $CT::MenuItem))
+    $found = @(); $named = @()
     foreach ($c in $cands) {
+      if ([string]$c.Current.AutomationId -ceq $id) { $found += $c; continue }
       $n = [string]$c.Current.Name
-      if ($n -eq $want -or $n -like "$want reaction*" -or $n -like "*$want" -and $n.Length -lt 30) {
-        try { $c.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return } catch { }
+      foreach ($want in $names) {
+        if ($n -eq $want -or $n -like "$want reaction*" -or $n -like "*$want" -and $n.Length -lt 30) { $named += $c; break }
       }
     }
+    if (-not $found.Count) { $found = $named }
+    foreach ($c in $found) {
+      try { Press-El $c; return $true } catch { }
+    }
   }
-  Log "reaction '$want' not found in the reactions menu"
+  return $false
+}
+
+function Send-Reaction($type) {
+  $names = $REACT_NAMES[$type]
+  if (-not $names) { return }
+  if (-not (Invoke-Btn 'react')) { return }
+  if (Press-InMenu $REACT_IDS[$type] $names) { return }
+  Log "reaction '$(@($names)[0])' not found in the reactions menu"
+  Invoke-Btn 'react' | Out-Null   # close the menu again
+}
+
+# The hand is a button of the meeting window, or one inside the reactions menu.
+function Raise-Hand {
+  if (-not $script:btn['hand']) { Refresh-Buttons }
+  if ($script:btn['hand']) { [void](Invoke-Btn 'hand'); return }
+  if (-not $script:btn['react']) { Log "no 'hand' button in the meeting window"; return }
+  if (-not (Invoke-Btn 'react')) { return }
+  if (Press-InMenu $IDS['hand'] @()) { return }
+  Log "no 'hand' button in the reactions menu"
   Invoke-Btn 'react' | Out-Null   # close the menu again
 }
 
@@ -134,6 +186,7 @@ while ($true) {
     try {
       switch ($parts[0]) {
         'react' { Send-Reaction $parts[1] }
+        'hand' { Raise-Hand }
         default { if ($IDS.ContainsKey($parts[0])) { [void](Invoke-Btn $parts[0]) } }
       }
     } catch { Log "command '$line' failed: $($_.Exception.Message)" }

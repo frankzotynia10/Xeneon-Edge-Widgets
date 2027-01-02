@@ -91,6 +91,12 @@ $systemLog = "$app\edge-helper\system.log"
 Check 'Sleep cover started with the native helper' (Wait-For { try { (Test-Path $systemLog) -and [bool](Select-String -Path $systemLog -Pattern 'Started sleep cover \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
 Check 'Sleep cover keeps running on the native helper' (Wait-For { [bool](Get-CimInstance Win32_Process -Filter "Name='edge-native.exe'" | Where-Object { $_.CommandLine -match '\bsleep --config\b' -and ((Get-Date) - $_.CreationDate).TotalSeconds -ge 10 }) } 30)
 
+# The Teams meeting bridge, which looks for a meeting window whether Teams is there or not (teams-edge/helper/index.js).
+$teamsLog = "$app\teams-edge\helper\helper.log"
+Check 'Teams bridge started with the native helper' (Wait-For { try { (Test-Path $teamsLog) -and [bool](Select-String -Path $teamsLog -Pattern 'Started Teams bridge \(pid \d+\) via edge-native' -Quiet) } catch { $false } } 30)
+# One that can't work (no UI Automation, say) ends at once, and after three runs of under 10 seconds the script takes over.
+Check 'Teams bridge keeps running on the native helper' (Wait-For { [bool](Get-CimInstance Win32_Process -Filter "Name='edge-native.exe'" | Where-Object { $_.CommandLine -match '\bteams\s*$' -and ((Get-Date) - $_.CreationDate).TotalSeconds -ge 10 }) } 30)
+
 # A click finds an update. Soon after the start: after 30 seconds the app looks by itself, and a click on what it found installs it.
 if ($UpdateDir) {
   $h = @{ 'x-edge-dashboard' = '1' }

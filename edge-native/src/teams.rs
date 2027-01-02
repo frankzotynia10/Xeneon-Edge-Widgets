@@ -28,8 +28,9 @@
 //   - the reactions are buttons with ids (like-button, heart-button, applause-button, laugh-button,
 //     surprised-button); the one for "love" is named "Love". They are found by their ids. A reaction that is in the
 //     window already, because the menu is open, is pressed without the React button. Names count only when no
-//     reaction showed by its id in the 2.5 seconds the menu is given, and then at the last look alone: until the
-//     menu shows, other things in the window can have such a name (the chat has a "Like" on its messages)
+//     reaction showed by its id in the 2.5 seconds the menu is given, and then at the last look alone, and only
+//     for what was not in the window before the menu was asked for: other things in the window can have such a
+//     name (the chat has a "Like" on its messages)
 //   - the button for the hand (raisehands-button) is inside the reactions menu, and only in the window while that
 //     menu is open. So "hand" presses the button when it is in the window, and else opens the reactions menu and
 //     presses it there. Nothing else in the window shows whether the hand is up: see "the hand" below
@@ -48,11 +49,16 @@
 //     time, so that the last thing said stands, and its buttons are looked for with every pass. A press of a
 //     button that is not there fails, and says so. When the buttons are back it goes on as before. When the window
 //     is gone, its title changed or the 60 seconds are over, there is no meeting, and the window is one without a
-//     hang-up button like any other. The script says "not in a meeting" as soon as the hang-up button is not found,
-//     and searches the window again 30 seconds later
-//   - what was last known of the hand is kept for as long as the meeting lasts: the name of its button whenever that
-//     is in the window, and the other way round after each press of it by the bridge. The script says the hand is
-//     down whenever the button is not in the window
+//     hang-up button like any other. So it is at once when the bridge itself pressed Leave: what stays of that
+//     window is no meeting. (If the hang-up button is still there 10 seconds after that press, the meeting was not
+//     left, and its window is kept again.) The script says "not in a meeting" as soon as the hang-up button is not
+//     found, and searches the window again 30 seconds later
+//   - what was last known of the hand is kept for as long as the meeting lasts, and said while its button is not in
+//     the window: what the name of the button said when it was last read, and the other way round than that name
+//     after each press of it by the bridge. The name the button had at such a press is not remembered for 5
+//     seconds: Teams gives the button its new name a moment after the press, and the look that follows a press
+//     still reads the old one. While the button is in the window, its name is what is said, as with the script,
+//     which says the hand is down whenever the button is not there
 //   - a line is handled when it arrives and the meeting is read right after, not at the next pass up to 400 ms later.
 //     Only the very first look at the windows comes before the first line, and before the end of stdin: started with
 //     stdin closed, it says what that look found, where the script says only that it started
@@ -150,6 +156,12 @@ const SEARCH_AGAIN_AT_LEAST: Duration = Duration::from_secs(3);
 const SEARCH_AGAIN_AT_MOST: Duration = Duration::from_secs(30);
 /// The meeting's window is kept for this long without its hang-up button.
 const KEPT_WITHOUT_BUTTONS: Duration = Duration::from_secs(60);
+/// For so long after the bridge pressed Leave, the meeting's window is not kept without its hang-up button. A window
+/// that still has the button then is a meeting that was not left.
+const LEFT_FOR: Duration = Duration::from_secs(10);
+/// For so long after the bridge pressed the button for the hand, the name the button had before does not count:
+/// Teams gives it its new name a moment after the press.
+const HAND_RENAMED_WITHIN: Duration = Duration::from_secs(5);
 /// The reactions menu is looked at this often once it was asked for, for this long.
 const MENU_LOOK_EVERY: Duration = Duration::from_millis(150);
 const MENU_WAIT: Duration = Duration::from_millis(2500);
@@ -424,20 +436,21 @@ enum Opened {
 type Choice<B> = (String, String, B);
 
 /// Of the buttons and menu items that a look at a window found, presses the ones with this id until one takes it.
-/// Whether one did. `menu_seen` is set when a reaction is among them by its id.
+/// The name of the one that did. `menu_seen` is set when a reaction is among them by its id.
 fn press_by_id<P: Pc>(
     pc: &mut P,
     choices: &[Choice<P::Button>],
     id: &str,
     menu_seen: &mut bool,
-) -> bool {
+) -> Option<String> {
     *menu_seen |= choices
         .iter()
         .any(|(its, _, _)| REACTIONS.iter().any(|(_, known, _)| known == its));
     choices
         .iter()
         .filter(|(its, _, _)| its == id)
-        .any(|(_, _, choice)| press_it(pc, choice).is_ok())
+        .find(|(_, _, choice)| press_it(pc, choice).is_ok())
+        .map(|(_, name, _)| name.clone())
 }
 
 /// Presses a button or a menu item the first way it takes: as a button, as a switch, or by opening it when it is
@@ -490,6 +503,8 @@ trait Pc {
     /// All buttons in the window, then all menu items, each kind in the order it is in the window, with their
     /// AutomationIds and their names.
     fn choices(&mut self, window: isize) -> Result<Vec<(String, String, Self::Button)>, Failure>;
+    /// Whether these two are one and the same thing in a window. True as well when that can't be told.
+    fn same(&mut self, one: &Self::Button, other: &Self::Button) -> bool;
     /// The memory that is this process's own, in MB.
     fn megabytes(&mut self) -> u64;
 }
@@ -525,8 +540,13 @@ struct Bridge<B> {
     known_as: Option<String>,
     /// Since when its hang-up button is not to be found. None: it was, at the last search.
     lost: Option<Duration>,
+    /// When the bridge pressed Leave, if the meeting was not seen to go on since: see LEFT_FOR.
+    left: Option<Duration>,
     /// Whether the hand is up, as far as that is known: see "the hand".
     hand_raised: bool,
+    /// The name the button for the hand had when the bridge last pressed it, and when that was. None once the button
+    /// was read with a name that counts.
+    hand_pressed: Option<(String, Duration)>,
     /// When the windows were last looked through. None: they are at the next pass.
     looked: Option<Duration>,
     /// The last look found a window with a hang-up button that could not be searched for its buttons: there is no
@@ -548,7 +568,9 @@ impl<B: Clone> Bridge<B> {
             buttons: Default::default(),
             known_as: None,
             lost: None,
+            left: None,
             hand_raised: false,
+            hand_pressed: None,
             looked: None,
             unsearched: false,
             searched: HashMap::new(),
@@ -567,15 +589,18 @@ impl<B: Clone> Bridge<B> {
         self.buttons = Default::default();
         self.known_as = None;
         self.lost = None;
+        self.left = None;
         self.hand_raised = false;
+        self.hand_pressed = None;
     }
 
     /// Whether the meeting's window, which has this title now, is kept though its hang-up button is not to be found:
     /// for up to 60 seconds from when that was first seen, and only with the title it had as a meeting. In Teams the
     /// window has none of its buttons while the reactions menu or the share tray is open in it. A window that was
-    /// never read as a meeting is not kept.
+    /// never read as a meeting is not kept, and neither is one in which the bridge just pressed Leave: what is left
+    /// of that is no meeting, whatever its title.
     fn holds(&mut self, now: Duration, title: &str) -> bool {
-        if self.known_as.as_deref() != Some(title) {
+        if self.left.is_some() || self.known_as.as_deref() != Some(title) {
             return false;
         }
         let since = *self.lost.get_or_insert(now);
@@ -711,29 +736,63 @@ impl<B: Clone> Bridge<B> {
     // button is inside the reactions menu, and only in the window while that menu is open. Nothing else in the window
     // was seen to show whether the hand is up.
 
-    /// What is said of the buttons that were read, and of the hand. When the button for the hand is there, its name
-    /// says whether the hand is up, and that is remembered. When it is not, the hand is as it was last known to be
-    /// (down, when it never was), and can be raised or lowered when the reactions menu can be opened.
-    fn seen(&mut self, glance: Glance) -> Seen {
-        if let Some((name, _)) = &glance[Key::Hand as usize] {
-            self.hand_raised = is_hand_raised(name);
+    /// The button for the hand was read with this name, which says whether the hand is up: that is remembered. But
+    /// the name it had when the bridge pressed it is not, for 5 seconds from the press: Teams gives the button its
+    /// new name a moment after the press, and a look before that would take back what the press did.
+    fn hand_named(&mut self, name: &str, now: Duration) {
+        if let Some((pressed_as, at)) = &self.hand_pressed {
+            if pressed_as == name && now.saturating_sub(*at) < HAND_RENAMED_WITHIN {
+                return;
+            }
         }
+        self.hand_raised = is_hand_raised(name);
+        self.hand_pressed = None;
+    }
+
+    /// What is said of the buttons that were read, and whether the hand is up. While the button for the hand is in
+    /// the window, its name says that, as for the script. When it is not, the hand is as it is remembered (down,
+    /// when nothing is), and can be raised or lowered when the reactions menu can be opened.
+    fn seen(&mut self, glance: Glance, now: Duration) -> (Seen, bool) {
+        let hand_raised = match &glance[Key::Hand as usize] {
+            Some((name, _)) => {
+                self.hand_named(name, now);
+                is_hand_raised(name)
+            }
+            None => self.hand_raised,
+        };
         let in_the_window = self.buttons[Key::Hand as usize].is_some();
         let mut seen = glance.map(Option::unwrap_or_default);
         if !in_the_window {
             seen[Key::Hand as usize] = (String::new(), seen[Key::React as usize].1);
         }
-        seen
+        (seen, hand_raised)
     }
 
     /// Raises or lowers the hand: with its button in the meeting's window, or else with the one in the reactions
-    /// menu, which is opened for it as for a reaction. What is remembered of the hand is the other way round after a
-    /// press: until the button is read again, if it ever is. The menu is not closed after a press: a reaction does
-    /// not do that either.
+    /// menu, which is opened for it as for a reaction. After a press the hand is remembered the other way round
+    /// than the name of the button said before it. The menu is not closed after a press: a reaction does not do
+    /// that either.
     fn hand(&mut self, pc: &mut impl Pc<Button = B>) -> Result<(), Failure> {
         const WORD: &str = "hand";
-        if self.buttons[Key::Hand as usize].is_none() {
-            self.find_buttons(pc)?;
+        // The button in the window, and the name it has before it is pressed.
+        let mut name = None;
+        for found_anew in [false, true] {
+            if found_anew || self.buttons[Key::Hand as usize].is_none() {
+                self.find_buttons(pc)?;
+            }
+            let Some(button) = self.buttons[Key::Hand as usize].clone() else {
+                break;
+            };
+            match pc.read(&button) {
+                Ok((its, _)) => name = Some(its),
+                // A Teams that does not answer is not asked again.
+                Err(Unread::Hung) => return Err(Failure(TIMED_OUT.into())),
+                // The one the bridge has is gone with the menu it was in, which closed since the last pass: the
+                // hand is looked for again, and in the menu when it is not in the window.
+                Err(Unread::Gone) if !found_anew => continue,
+                Err(_) => {}
+            }
+            break;
         }
         let pressed = if self.buttons[Key::Hand as usize].is_some() {
             self.press(pc, Key::Hand, WORD)?
@@ -742,7 +801,8 @@ impl<B: Clone> Bridge<B> {
             false
         } else if !self.press(pc, Key::React, "react")? {
             false
-        } else if self.choose(pc, HAND_ID, &[], false)? {
+        } else if let Some(its) = self.choose(pc, HAND_ID, &[], false, &[])? {
+            name = Some(its);
             true
         } else {
             self.log(pc, &format!("no '{WORD}' button in the reactions menu"));
@@ -751,7 +811,12 @@ impl<B: Clone> Bridge<B> {
             false
         };
         if pressed {
+            let now = pc.now();
+            if let Some(name) = &name {
+                self.hand_named(name, now);
+            }
             self.hand_raised = !self.hand_raised;
+            self.hand_pressed = name.map(|name| (name, now));
         }
         Ok(())
     }
@@ -784,7 +849,7 @@ impl<B: Clone> Bridge<B> {
             return Read::Nothing;
         };
         // The hand is in the reactions menu, which is read here while the window is kept without its other buttons.
-        let seen = self.seen(glance);
+        let (seen, hand_raised) = self.seen(glance, now);
         if self.buttons[Key::Leave as usize].is_none() {
             return if self.holds(now, &title) {
                 Read::Nothing
@@ -792,8 +857,15 @@ impl<B: Clone> Bridge<B> {
                 Read::Gone
             };
         }
-        let line = meeting_line(&title, &seen, self.hand_raised);
+        let line = meeting_line(&title, &seen, hand_raised);
         self.known_as = Some(title);
+        // Leave was pressed a while ago, and the meeting is still there: it was not left.
+        if self
+            .left
+            .is_some_and(|at| now.saturating_sub(at) >= LEFT_FOR)
+        {
+            self.left = None;
+        }
         Read::Line(line)
     }
 
@@ -851,7 +923,12 @@ impl<B: Clone> Bridge<B> {
             return Ok(false);
         };
         match press_it(pc, &button) {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                if key == Key::Leave {
+                    self.left = Some(pc.now());
+                }
+                Ok(true)
+            }
             Err(Failure(why)) => {
                 self.log(pc, &format!("couldn't press '{word}': {why}"));
                 self.find_buttons(pc)?;
@@ -863,35 +940,43 @@ impl<B: Clone> Bridge<B> {
     /// Looks for a choice in the reactions menu, which was just asked for and takes a moment to be there, and presses
     /// it: the button or menu item with this id. One that has one of these names, as a reaction does, is pressed
     /// only when no reaction was in the window by its id in all that time (`menu_seen` says whether one was
-    /// before), and only at the last look: until the menu shows, the meeting's window can have other things with
-    /// such a name, like the "Like" on a message of the chat. Whether one was pressed.
+    /// before), only at the last look, and only when it was not in the window before the menu was asked for
+    /// (`before` is what was): the meeting's window can have other things with such a name, like the "Like" on a
+    /// message of the chat. The name of the one that was pressed.
     fn choose(
         &mut self,
         pc: &mut impl Pc<Button = B>,
         id: &str,
         names: &[&str],
         mut menu_seen: bool,
-    ) -> Result<bool, Failure> {
+        before: &[Choice<B>],
+    ) -> Result<Option<String>, Failure> {
         let Some(window) = self.window else {
-            return Ok(false);
+            return Ok(None);
         };
         let from = pc.now();
         let mut last = Vec::new();
         while pc.now().saturating_sub(from) < MENU_WAIT {
             pc.wait(MENU_LOOK_EVERY);
             let choices = pc.choices(window)?;
-            if press_by_id(pc, &choices, id, &mut menu_seen) {
-                return Ok(true);
+            let pressed = press_by_id(pc, &choices, id, &mut menu_seen);
+            if pressed.is_some() {
+                return Ok(pressed);
             }
             last = choices;
         }
         if menu_seen {
-            return Ok(false);
+            return Ok(None);
         }
-        Ok(last
-            .iter()
-            .filter(|(_, name, _)| names.iter().any(|want| is_reaction(name, want)))
-            .any(|(_, _, choice)| press_it(pc, choice).is_ok()))
+        for (_, name, choice) in &last {
+            if names.iter().any(|want| is_reaction(name, want))
+                && !before.iter().any(|(_, _, was)| pc.same(was, choice))
+                && press_it(pc, choice).is_ok()
+            {
+                return Ok(Some(name.clone()));
+            }
+        }
+        Ok(None)
     }
 
     /// Opens the reactions menu and presses the reaction in it. `word` is None for a line without one, which is an
@@ -908,12 +993,14 @@ impl<B: Clone> Bridge<B> {
         // itself. Then the reaction is in the window, and is pressed without the React button, which Teams does not
         // have there meanwhile.
         let mut menu_seen = false;
+        let mut before = Vec::new();
         if let Some(window) = self.window {
             match pc.choices(window) {
                 Ok(choices) => {
-                    if press_by_id(pc, &choices, id, &mut menu_seen) {
+                    if press_by_id(pc, &choices, id, &mut menu_seen).is_some() {
                         return Ok(());
                     }
+                    before = choices;
                 }
                 // A Teams that does not answer is not asked again.
                 Err(why) if why.0 == TIMED_OUT => return Err(why),
@@ -921,7 +1008,9 @@ impl<B: Clone> Bridge<B> {
                 Err(_) => {}
             }
         }
-        if !self.press(pc, Key::React, "react")? || self.choose(pc, id, names, menu_seen)? {
+        if !self.press(pc, Key::React, "react")?
+            || self.choose(pc, id, names, menu_seen, &before)?.is_some()
+        {
             return Ok(());
         }
         self.log(
@@ -1320,6 +1409,11 @@ impl Pc for WindowsPc {
                 (text(id), text(name), choice)
             })
             .collect())
+    }
+
+    fn same(&mut self, one: &Self::Button, other: &Self::Button) -> bool {
+        // SAFETY: a plain call.
+        unsafe { self.uia.CompareElements(one, other) }.map_or(true, BOOL::as_bool)
     }
 
     fn megabytes(&mut self) -> u64 {
@@ -1851,6 +1945,10 @@ mod tests {
                 .collect())
         }
 
+        fn same(&mut self, one: &u32, other: &u32) -> bool {
+            one == other
+        }
+
         fn megabytes(&mut self) -> u64 {
             self.megabytes
         }
@@ -2048,7 +2146,7 @@ mod tests {
             }
             compared += 1;
         }
-        assert_eq!(compared, 31);
+        assert_eq!(compared, 33);
         for name in NOT_AS_THE_SCRIPT {
             assert!(
                 sessions().iter().any(|(session, _)| *session == name),
@@ -2096,10 +2194,12 @@ mod tests {
             };
             let mut play = usual_meeting();
             let did = play.steps(&[
+                // As in the harness: it is there once "React" is pressed.
                 &format!(
-                    "element\t21\t501\t{kind}\t-\tei\t{}",
+                    "element\t21\t501\t{kind}\t-\teih\t{}",
                     name.replace('\\', "\\\\")
                 ),
+                "on\t13\t0\tshown\t1\t21",
                 "pass",
                 &format!("line\treact {word}"),
                 "pass",
@@ -2758,9 +2858,13 @@ mod tests {
                 // "Applause" (33) is not pressed, and the menu is closed again.
                 "press\t13\texpand",
                 "press\t13\tcollapse",
-                // No reaction has an id any more: the one named "Love" (32) is pressed.
+                // No reaction has an id any more. "Love" (32) was in the window before the menu was asked for: it is
+                // not pressed.
                 "press\t13\texpand",
-                "press\t32\tinvoke",
+                "press\t13\tcollapse",
+                // Another "Love" (34) comes with the menu: that one is.
+                "press\t13\texpand",
+                "press\t34\tinvoke",
             ]
         );
     }
@@ -2831,13 +2935,210 @@ mod tests {
             ["out\t{\"type\":\"log\",\"msg\":\"command \\u0027react like\\u0027 failed: The operation has timed out.\"}"]
         );
         assert_eq!(play.pc.asked, 0);
+        // Nor for a press of the hand, after it gave no answer when the button was read.
+        assert_eq!(
+            after(&mut play, &["hand"]),
+            ["out\t{\"type\":\"log\",\"msg\":\"command \\u0027hand\\u0027 failed: The operation has timed out.\"}"]
+        );
+        assert_eq!(play.pc.asked, 0);
+    }
+
+    #[test]
+    fn a_menu_that_comes_too_late_has_nothing_pressed_that_was_in_the_window_before() {
+        // The menu shows 2.6 seconds after it was asked for. The "Like" of a message (31) was there all along: it is
+        // not what the last look may press by its name.
+        let did = played("a-menu-that-comes-too-late");
+        assert_eq!(presses(&did), ["press\t13\texpand", "press\t13\tcollapse"]);
+        assert!(did.contains(
+            &"out\t{\"type\":\"log\",\"msg\":\"reaction \\u0027Like\\u0027 not found in the reactions menu\"}"
+                .to_string()
+        ));
+    }
+
+    #[test]
+    fn a_reaction_is_not_pressed_for_its_name_when_reactions_had_ids_before_the_menu_was_asked_for()
+    {
+        // The menu is open with "like" in it by its id, and React closes it. What then comes is named "Love" and has
+        // no id: it is no reaction of a menu that has its reactions by their ids.
+        let mut play = Play::default();
+        play.steps(&[
+            "procs\t100",
+            &format!("window\t501\t100\t{MEETING}"),
+            "element\t13\t501\tbutton\treaction-menu-button\tex\tReact",
+            "element\t17\t501\tbutton\thangup-button\tei\tLeave",
+            "element\t21\t501\tbutton\tlike-button\tei\tLike",
+            "element\t32\t501\tbutton\t-\teih\tLove",
+            "on\t13\t0\tshown\tx\t21\t32",
+            "begin",
+            "pass",
+        ]);
+        let did = after(&mut play, &["react love"]);
+        assert_eq!(presses(&did), ["press\t13\tcollapse", "press\t13\texpand"]);
+        // Without the id before, it is one: it came after the menu was asked for.
+        play.steps(&["gone\t21", "shown\t0\t32", "open\t13\tc"]);
+        let did = after(&mut play, &["react love"]);
+        assert_eq!(presses(&did), ["press\t13\texpand", "press\t32\tinvoke"]);
+    }
+
+    #[test]
+    fn a_hand_button_that_is_gone_with_its_menu_is_looked_for_again_and_pressed_in_the_menu() {
+        // The bridge found the button while the menu was open, and the menu closed since its last pass.
+        let did = played("the-hand-that-was-found-is-gone");
+        assert_eq!(
+            presses(&did),
+            [
+                "press\t26\tinvoke",
+                "press\t13\texpand",
+                "press\t126\tinvoke"
+            ]
+        );
+        assert!(!did.iter().any(|did| did.contains("\"log\"")), "{did:?}");
+    }
+
+    /// A meeting as Teams has it, with the hand in the reactions menu. The toolbar (13, 15, 17) is gone while the
+    /// menu is open. A press of the hand (26) renames it 200 ms later, closes the menu after 300 ms, and the toolbar
+    /// is back after 900 ms.
+    fn a_hand_that_is_renamed_late() -> Play {
+        let mut play = Play::default();
+        play.steps(&[
+            "procs\t100",
+            &format!("window\t501\t100\t{MEETING}"),
+            "element\t13\t501\tbutton\treaction-menu-button\tec\tReact",
+            "element\t15\t501\tbutton\tmicrophone-button\tei\tUnmute mic",
+            "element\t17\t501\tbutton\thangup-button\tei\tLeave",
+            "element\t26\t501\tbutton\traisehands-button\teih\tRaise",
+            "on\t13\t300\tshown\t0\t13\t15\t17",
+            "on\t13\t300\tshown\t1\t26",
+            "on\t26\t200\tflip\t26\tRaise\tLower",
+            "on\t26\t300\tshown\t0\t26",
+            "on\t26\t300\topen\t13\tc",
+            "on\t26\t900\tshown\t1\t13\t15\t17",
+            "begin",
+            "pass",
+        ]);
+        play
+    }
+
+    #[test]
+    fn a_hand_that_is_renamed_a_moment_after_its_press_is_remembered_as_it_was_pressed() {
+        let mut play = a_hand_that_is_renamed_late();
+        for raised in [true, false] {
+            // The pass that follows the press at once finds the button in the open menu and reads it, under the
+            // name it has for 200 ms more. That takes nothing back.
+            let did = after(&mut play, &["hand"]);
+            assert_eq!(presses(&did), ["press\t13\texpand", "press\t26\tinvoke"]);
+            assert!(play.bridge.as_ref().unwrap().buttons[Key::Hand as usize].is_some());
+            assert_eq!(outs(&did), [] as [&str; 0]);
+            // The menu is closed before the next pass, and the hand is said as it was pressed once the toolbar is
+            // back.
+            let did = play.steps(&["pass"; 4]);
+            let said = outs(&did);
+            assert_eq!(said.len(), 1, "{did:?}");
+            assert!(
+                said[0].contains(&format!("\"isHandRaised\":{raised},")),
+                "{said:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_of_the_hand_goes_by_the_name_the_button_has_and_not_by_what_is_remembered() {
+        // The hand was raised in Teams itself, which the bridge can't see: its button is named "Lower" when the
+        // menu is opened. The press lowers the hand, and nothing is said: it was never said to be up.
+        let mut play = a_hand_that_is_renamed_late();
+        play.step("name\t26\tLower");
+        let did = after(&mut play, &["hand"]);
+        assert_eq!(presses(&did), ["press\t13\texpand", "press\t26\tinvoke"]);
+        assert_eq!(outs(&play.steps(&["pass"; 4])), [] as [&str; 0]);
+        assert!(!play.bridge.as_ref().unwrap().hand_raised);
+    }
+
+    #[test]
+    fn the_name_the_hand_had_when_it_was_pressed_counts_again_five_seconds_later() {
+        // The button is one of the window's here, and a press leaves its name as it is: "Raise". It is gone after so
+        // many passes, and what is then said is what is remembered.
+        let remembered_after = |passes: usize, lines: &[&str]| {
+            let mut play = said_meeting();
+            assert_eq!(presses(&after(&mut play, lines)).len(), lines.len());
+            let did = play.steps(&vec!["pass"; passes - 1]);
+            assert_eq!(outs(&did), [] as [&str; 0]);
+            play.step("gone\t12");
+            let did = play.step("pass");
+            !outs(&did).is_empty() && outs(&did)[0].contains("\"isHandRaised\":true,")
+        };
+        // For five seconds the name does not take back what the press did.
+        assert!(remembered_after(1, &["hand"]));
+        assert!(remembered_after(12, &["hand"]));
+        // Then the hand is what the name says: the press did nothing.
+        assert!(!remembered_after(14, &["hand"]));
+        // A second press in that time is one of a hand that is up, whatever the name: it is down after it.
+        assert!(!remembered_after(1, &["hand", "hand"]));
+    }
+
+    #[test]
+    fn a_window_in_which_the_bridge_pressed_leave_is_not_kept() {
+        // The window stays when the call is over, with its title and without its buttons.
+        let mut play = said_meeting();
+        play.step(&format!("on\t17\t0\tshown\t0\t{THE_SEVEN}"));
+        let did = after(&mut play, &["leave"]);
+        assert_eq!(did[0], "press\t17\tinvoke");
+        assert_eq!(outs(&did), [NOT_IN_A_MEETING]);
+        assert!(play.bridge.as_ref().unwrap().window.is_none());
+        // It is a window without a hang-up button like any other, searched again three seconds later.
+        assert_eq!(passes_with_a_search(&mut play, 17), [7, 15]);
+        // Without that press the same window is kept, and nothing is said.
+        let mut play = said_meeting();
+        play.step(&format!("shown\t0\t{THE_SEVEN}"));
+        assert_eq!(outs(&play.steps(&["pass"; 20])), [] as [&str; 0]);
+        assert!(play.bridge.as_ref().unwrap().window.is_some());
+    }
+
+    #[test]
+    fn a_meeting_that_goes_on_ten_seconds_after_leave_was_pressed_is_kept_again() {
+        // Leave did not end the meeting: Teams asked, or opened a menu. So many passes later the buttons are gone.
+        let said_when_the_buttons_go_after = |passes: usize| {
+            let mut play = said_meeting();
+            assert_eq!(after(&mut play, &["leave"]), ["press\t17\tinvoke"]);
+            play.steps(&vec!["pass"; passes - 1]);
+            play.step(&format!("shown\t0\t{THE_SEVEN}"));
+            let did = play.steps(&["pass"; 8]);
+            outs(&did).into_iter().map(String::from).collect::<Vec<_>>()
+        };
+        assert_eq!(said_when_the_buttons_go_after(1), [NOT_IN_A_MEETING]);
+        assert_eq!(said_when_the_buttons_go_after(24), [NOT_IN_A_MEETING]);
+        assert_eq!(said_when_the_buttons_go_after(27), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn another_window_with_the_meetings_title_is_not_taken_for_it() {
+        // It is in front of the meeting and has no hang-up button. Only the meeting's own window is kept without.
+        let mut play = said_meeting();
+        play.steps(&[&format!("window\t502\t100\t{TITLE}"), "front\t502"]);
+        let did = play.steps(&["pass"; 20]);
+        assert_eq!(outs(&did), [] as [&str; 0]);
+        let bridge = play.bridge.as_ref().unwrap();
+        assert_eq!((bridge.window, bridge.lost), (Some(501), None));
+        // The meeting was not given up for it and found again: its buttons were not looked for anew, and what is
+        // remembered of it stands.
+        assert!(
+            !did.iter().any(|did| did.starts_with("buttons\t")),
+            "{did:?}"
+        );
+        assert!(bridge.known_as.is_some());
+        // And it is searched as one without a meeting: once, and three seconds later.
+        let searches = did.iter().filter(|did| *did == "search\t502").count();
+        assert_eq!(searches, 2);
     }
 
     #[test]
     fn love_goes_by_both_of_its_names() {
         for name in ["Love", "Heart"] {
             let mut play = usual_meeting();
-            play.steps(&[&format!("element\t21\t501\tbutton\t-\tei\t{name}"), "pass"]);
+            play.steps(&[
+                &format!("element\t21\t501\tbutton\t-\teih\t{name}"),
+                "on\t13\t0\tshown\t1\t21",
+                "pass",
+            ]);
             assert_eq!(
                 after(&mut play, &["react love"]),
                 ["press\t13\texpand", "press\t21\tinvoke"],
@@ -3648,6 +3949,10 @@ mod tests {
         ) -> Result<Vec<(String, String, Self::Button)>, Failure> {
             self.pc.choices(window)
         }
+        fn same(&mut self, one: &Self::Button, other: &Self::Button) -> bool {
+            self.pc.same(one, other)
+        }
+
         fn megabytes(&mut self) -> u64 {
             self.pc.megabytes()
         }
@@ -4204,6 +4509,49 @@ mod tests {
                 "raisehands-button"
             ]
         );
+        // The reactions have no ids here, only their names. The "Like" of a message is in the window before the menu
+        // is asked for, and comes first in it: the one that comes with the menu is pressed, at the last look.
+        let from = Instant::now();
+        bridge.line(&mut pc, "react like");
+        assert!(from.elapsed() >= MENU_WAIT);
+        assert_eq!(
+            clicked(&mut pc, meeting).unwrap()[3..],
+            ["reaction-menu-button", "older-like"]
+        );
+    }
+
+    #[test]
+    #[ignore = "opens a stand-in for a meeting as Teams had it before in Microsoft Edge, and has the script press a reaction in it"]
+    fn teams_live_the_script_finds_a_reaction_by_its_name_and_not_the_like_of_a_message() {
+        use std::io::Write;
+
+        let (browser, mut pc) = stand_in("?older");
+        let (_script, mut stdin, lines) = script_for(browser.program.id());
+        loop {
+            let line = lines
+                .recv_timeout(Duration::from_secs(60))
+                .expect("the script did not find the meeting");
+            if line.contains("\"inMeeting\":true") {
+                break;
+            }
+        }
+        let meeting = pc.windows()[0];
+        assert_eq!(clicked(&mut pc, meeting).unwrap(), [] as [&str; 0]);
+        // As for the bridge: the "Like" of a message was there before, the one of the menu is pressed.
+        writeln!(stdin, "react like").unwrap();
+        let from = Instant::now();
+        loop {
+            let clicked = clicked(&mut pc, meeting).unwrap_or_default();
+            if clicked.len() >= 2 {
+                assert_eq!(clicked, ["reaction-menu-button", "older-like"]);
+                break;
+            }
+            assert!(
+                from.elapsed() < Duration::from_secs(30),
+                "the script pressed {clicked:?}"
+            );
+            thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// teams-uia.ps1 as the helper runs it, but for the one place where it asks for the processes called ms-teams:

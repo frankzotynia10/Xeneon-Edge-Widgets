@@ -12,10 +12,12 @@
        all the time, and first in the page: a reaction must never be taken for them
      What is its own: every click is written down in the name of the button "stand-in-record", which is disabled. The
      toolbar is made anew when the camera is pressed. A key that comes is in the title from then on. The "&" in the
-     title is one that the script says nothing of. A reaction or the hand closes the menu, and "Screen" in the share
-     tray starts the sharing; the toolbar is back a moment later.
+     title is one that the script says nothing of. A reaction or the hand closes the menu 300 ms later, and "Screen"
+     in the share tray starts the sharing; the toolbar is back a moment after that. The button for the hand has its
+     new name 200 ms after it is pressed, not at once: the look that follows a press reads the old one.
      With ?older at the end of its address the hand is a switch in the toolbar and Share is a plain button that is
-     disabled, as this page had them before. Chat is disabled too. -->
+     disabled, as this page had them before. Chat is disabled too, and the reactions have no ids of Teams': only
+     their names say what they are. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -72,10 +74,14 @@ if (older) {
   element('share-button').removeAttribute('aria-expanded');
   element('share-button').disabled = true;
   element('chat-button').disabled = true;
+  for (const it of menu.querySelectorAll('button')) it.id = it.id.replace(/^(.*)-button$/, 'older-$1');
 }
 // How long the menu and the tray take to be there once they are asked for, and the toolbar to be back after them.
 const OPENS_AFTER = 250;
 const BACK_AFTER = 1500;
+// How long the hand's button keeps its name after a press, and the menu stays after one of its buttons was pressed.
+const RENAMED_AFTER = 200;
+const CLOSES_AFTER = 300;
 const clicked = [];
 let sharing = false;
 // The bridge presses no key. One that comes all the same is in the title from then on.
@@ -97,10 +103,9 @@ document.addEventListener('click', (event) => {
   clicked.push(it.id);
   element('stand-in-record').setAttribute('aria-label', `Clicked: ${clicked.join(' ')}.`);
   if (it.parentElement === menu) {
-    if (it.id === 'raisehands-button') flip(it, 'Raise', 'Lower');
-    menu.hidden = true;
-    open('reaction-menu-button', false);
-    setTimeout(() => toolbar(true), BACK_AFTER);
+    if (it.id === 'raisehands-button') setTimeout(() => flip(it, 'Raise', 'Lower'), RENAMED_AFTER);
+    setTimeout(() => { menu.hidden = true; open('reaction-menu-button', false); }, CLOSES_AFTER);
+    setTimeout(() => toolbar(true), CLOSES_AFTER + BACK_AFTER);
     return;
   }
   switch (it.id) {
@@ -116,7 +121,7 @@ document.addEventListener('click', (event) => {
       break;
     }
     case 'raisehands-button':
-      flip(it, 'Raise', 'Lower');
+      setTimeout(() => flip(it, 'Raise', 'Lower'), RENAMED_AFTER);
       break;
     case 'chat-button': {
       const is = it.getAttribute('aria-expanded') !== 'true';

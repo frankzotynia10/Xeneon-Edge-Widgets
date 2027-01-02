@@ -1021,6 +1021,7 @@ out	{"type":"log","msg":"reaction \\u0027Love\\u0027 not found in the reactions 
 press	13	collapse
 search	501
 pass
+shown	0	21
 line	react like
 line	mute
 pass
@@ -1039,11 +1040,20 @@ element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
 element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
-element	31	501	button	-	ei	Like this message
-element	32	501	button	-	ei	Unlike
-element	33	501	menuitem	-	ei	Like
-element	34	501	button	-	ei	Like
-element	35	501	button	-	ei	Like reaction
+element	31	501	button	-	eih	Like this message
+element	32	501	button	-	eih	Unlike
+element	33	501	menuitem	-	eih	Like
+element	34	501	button	-	eih	Like
+element	35	501	button	-	eih	Like reaction
+on	13	0	shown	x	31	32	33	34	35
+on	32	0	shown	0	31	32	33	34	35
+on	32	0	open	13	c
+on	33	0	shown	0	31	32	33	34	35
+on	33	0	open	13	c
+on	34	0	shown	0	31	32	33	34	35
+on	34	0	open	13	c
+on	35	0	shown	0	31	32	33	34	35
+on	35	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1058,7 +1068,7 @@ search	501
 gone	32
 line	react like
 pass
-press	13	collapse
+press	13	expand
 press	34	invoke
 search	501
 fails	34	1
@@ -1070,7 +1080,7 @@ search	501
 fails	35	1
 line	react like
 pass
-press	13	collapse
+press	13	expand
 press	33	invoke
 search	501
 gone	33
@@ -1091,11 +1101,16 @@ element	14	501	button	video-button	ei	Turn camera on (Ctrl+Shift+O)
 element	15	501	button	microphone-button	et	Mute mic (Ctrl+Shift+M)
 element	16	501	button	share-button	ec	Share (Ctrl+Shift+E)
 element	17	501	button	hangup-button	ei	Leave (Ctrl+Shift+H)
-element	31	501	button	-	e	Like
-element	32	501	button	-	el	Like
-element	33	501	menuitem	-	i	Like
-element	34	501	text	-	ei	Like
-element	35	501	menuitem	-	c	Like
+element	31	501	button	-	eh	Like
+element	32	501	button	-	elh	Like
+element	33	501	menuitem	-	ih	Like
+element	34	501	text	-	eih	Like
+element	35	501	menuitem	-	ch	Like
+on	13	0	shown	x	31	32	33	34	35
+on	33	0	shown	0	31	32	33	34	35
+on	33	0	open	13	c
+on	35	0	shown	0	31	32	33	34	35
+on	35	0	open	13	c
 begin
 out	{"type":"log","msg":"Teams UI Automation bridge started"}
 pass
@@ -1116,7 +1131,7 @@ press	35	expand
 search	501
 line	react like
 pass
-press	13	collapse
+press	13	expand
 press	35	collapse
 search	501
 enabled	33	1
@@ -1125,10 +1140,11 @@ pass
 press	13	expand
 press	33	invoke
 search	501
-element	36	501	button	-	etx	Like
+element	36	501	button	-	etxh	Like
+on	13	0	shown	x	36
 line	react like
 pass
-press	13	collapse
+press	13	expand
 press	36	toggle
 search	501
 pass
@@ -1975,8 +1991,78 @@ gone	21	22
 line	react love
 pass
 press	13	expand
-press	32	invoke
+out	{"type":"log","msg":"reaction \\u0027Love\\u0027 not found in the reactions menu"}
+press	13	collapse
 search	501
+pass
+pass
+pass
+element	34	501	button	-	eih	Love
+on	13	800	shown	x	34
+line	react love
+pass
+press	13	expand
+press	34	invoke
+search	501
+pass
+session	a-menu-that-comes-too-late
+procs	100
+window	501	100	Meeting with someone | Microsoft Teams
+element	13	501	button	reaction-menu-button	ec	React
+element	15	501	button	microphone-button	ei	Unmute mic
+element	17	501	button	hangup-button	ei	Leave
+element	31	501	button	-	ei	Like
+element	21	501	button	like-button	eih	Like
+element	22	501	button	-	eih	Like
+on	13	2600	shown	x	21	22
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"","share":"","chat":""}}
+line	react like
+pass
+press	13	expand
+out	{"type":"log","msg":"reaction \\u0027Like\\u0027 not found in the reactions menu"}
+press	13	collapse
+search	501
+pass
+session	the-hand-that-was-found-is-gone
+procs	100
+window	501	100	Meeting with someone | Microsoft Teams
+element	13	501	button	reaction-menu-button	ec	React
+element	15	501	button	microphone-button	ei	Unmute mic
+element	17	501	button	hangup-button	ei	Leave
+element	26	501	button	raisehands-button	eih	Raise
+element	126	501	button	raisehands-button	eih	Lower
+on	26	0	flip	26	Raise	Lower
+on	13	800	shown	1	126
+on	126	0	flip	126	Lower	Raise
+begin
+out	{"type":"log","msg":"Teams UI Automation bridge started"}
+pass
+search	501
+buttons	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"","share":"","chat":""}}
+shown	1	26
+open	13	x
+line	hand
+pass
+buttons	501
+press	26	invoke
+search	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":true,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"Lower","share":"","chat":""}}
+pass
+gone	26
+open	13	c
+line	hand
+pass
+buttons	501
+press	13	expand
+press	126	invoke
+search	501
+out	{"type":"meeting","inMeeting":true,"title":"Meeting with someone","isMuted":true,"isVideoOn":false,"isHandRaised":false,"isSharing":false,"hasUnreadMessages":false,"canToggleMute":true,"canToggleVideo":false,"canToggleHand":true,"canReact":true,"canToggleChat":false,"canToggleShareTray":false,"canLeave":true,"raw":{"mic":"Unmute mic","cam":"","hand":"","share":"","chat":""}}
 pass
 session	the-hand-is-in-the-reactions-menu
 procs	100

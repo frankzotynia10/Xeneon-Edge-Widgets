@@ -451,9 +451,10 @@ foreach ($title in $titles) { State $title $USUAL.mic $USUAL.cam $USUAL.hand $US
 
 # ---------- which button is a reaction ----------
 
+# The one with the name is there once "React" is pressed: what is in the window before that is no reaction.
 function Reaction([string]$word, [string]$kind, [string]$name) {
   $pressed = @{ it = $false }
-  $steps = @(Meeting) + "element`t21`t501`t$kind`t-`tei`t$name" + 'pass' + "line`treact $word" + 'pass'
+  $steps = @(Meeting) + "element`t21`t501`t$kind`t-`teih`t$name" + "on`t13`t0`tshown`t1`t21" + 'pass' + "line`treact $word" + 'pass'
   Play $steps { param($step, $did) if ($did -contains "press`t21`tinvoke") { $pressed.it = $true } }
   Say "reaction`t$word`t$kind`t$name`t$([int]$pressed.it)"
 }
@@ -811,19 +812,31 @@ Session 'a-reaction-that-comes-late-or-never' @'
   line  react love
   pass
   pass
+  shown  0  21
   line  react like
   line  mute
   pass
   pass
 '@
 
+# Of the things with the reaction's name that come when the menu is asked for, the first that takes a press gets it:
+# the buttons before the menu items.
 Session 'a-reaction-among-other-buttons' @'
   meeting
-  element  31  501  button  -  ei  Like this message
-  element  32  501  button  -  ei  Unlike
-  element  33  501  menuitem  -  ei  Like
-  element  34  501  button  -  ei  Like
-  element  35  501  button  -  ei  Like reaction
+  element  31  501  button  -  eih  Like this message
+  element  32  501  button  -  eih  Unlike
+  element  33  501  menuitem  -  eih  Like
+  element  34  501  button  -  eih  Like
+  element  35  501  button  -  eih  Like reaction
+  on  13  0  shown  x  31  32  33  34  35
+  on  32  0  shown  0  31  32  33  34  35
+  on  32  0  open  13  c
+  on  33  0  shown  0  31  32  33  34  35
+  on  33  0  open  13  c
+  on  34  0  shown  0  31  32  33  34  35
+  on  34  0  open  13  c
+  on  35  0  shown  0  31  32  33  34  35
+  on  35  0  open  13  c
   pass
   line  react like
   pass
@@ -845,11 +858,16 @@ Session 'a-reaction-among-other-buttons' @'
 # A reaction is pressed like a button of the meeting: Invoke, else Toggle, else it is opened or closed.
 Session 'a-reaction-that-can-not-be-pressed' @'
   meeting
-  element  31  501  button  -  e  Like
-  element  32  501  button  -  el  Like
-  element  33  501  menuitem  -  i  Like
-  element  34  501  text  -  ei  Like
-  element  35  501  menuitem  -  c  Like
+  element  31  501  button  -  eh  Like
+  element  32  501  button  -  elh  Like
+  element  33  501  menuitem  -  ih  Like
+  element  34  501  text  -  eih  Like
+  element  35  501  menuitem  -  ch  Like
+  on  13  0  shown  x  31  32  33  34  35
+  on  33  0  shown  0  31  32  33  34  35
+  on  33  0  open  13  c
+  on  35  0  shown  0  31  32  33  34  35
+  on  35  0  open  13  c
   pass
   line  react like
   pass
@@ -861,7 +879,8 @@ Session 'a-reaction-that-can-not-be-pressed' @'
   enabled  33  1
   line  react like
   pass
-  element  36  501  button  -  etx  Like
+  element  36  501  button  -  etxh  Like
+  on  13  0  shown  x  36
   line  react like
   pass
   pass
@@ -1239,9 +1258,9 @@ Session 'a-reaction-while-the-menu-is-open' @'
 '@
 
 # Other things in the meeting window have the name of a reaction, as the "Like" on a message of the chat has. They are
-# there before the menu shows, and are not pressed: not while the menu is awaited, and not when the reaction is not in
-# a menu that has its reactions by their ids. Only in a window that never has such an id the name counts, at the last
-# look.
+# there before the menu shows, and are never pressed: not while the menu is awaited, not when the reaction is not in
+# a menu that has its reactions by their ids, and not when the menu comes too late or not at all. Only in a window
+# that never has such an id the name counts, at the last look, and only of what came after the menu was asked for.
 Session 'things-named-like-a-reaction' @'
   procs  100
   window  501  100  Meeting with someone | Microsoft Teams
@@ -1266,6 +1285,57 @@ Session 'things-named-like-a-reaction' @'
   pass
   gone  21  22
   line  react love
+  pass
+  pass
+  pass
+  pass
+  element  34  501  button  -  eih  Love
+  on  13  800  shown  x  34
+  line  react love
+  pass
+  pass
+'@
+
+# The menu shows 2.6 seconds after it was asked for, which is after the last look: nothing is pressed, not the "Like"
+# that was in the window all along either.
+Session 'a-menu-that-comes-too-late' @'
+  procs  100
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  13  501  button  reaction-menu-button  ec  React
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  17  501  button  hangup-button  ei  Leave
+  element  31  501  button  -  ei  Like
+  element  21  501  button  like-button  eih  Like
+  element  22  501  button  -  eih  Like
+  on  13  2600  shown  x  21  22
+  pass
+  line  react like
+  pass
+  pass
+'@
+
+# The button for the hand that was found while the menu was open is gone when the menu is closed: the hand is looked
+# for again, and pressed in the menu.
+Session 'the-hand-that-was-found-is-gone' @'
+  procs  100
+  window  501  100  Meeting with someone | Microsoft Teams
+  element  13  501  button  reaction-menu-button  ec  React
+  element  15  501  button  microphone-button  ei  Unmute mic
+  element  17  501  button  hangup-button  ei  Leave
+  element  26  501  button  raisehands-button  eih  Raise
+  element  126  501  button  raisehands-button  eih  Lower
+  on  26  0  flip  26  Raise  Lower
+  on  13  800  shown  1  126
+  on  126  0  flip  126  Lower  Raise
+  pass
+  shown  1  26
+  open  13  x
+  line  hand
+  pass
+  pass
+  gone  26
+  open  13  c
+  line  hand
   pass
   pass
 '@

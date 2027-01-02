@@ -768,6 +768,27 @@ fn process_id(window: isize) -> u32 {
     pid
 }
 
+/// Of the windows, each with the id of its process, those of Teams: of a process of Teams' name, upper and lower case
+/// alike. No other window is ever read, searched or pressed. `name_of` says the name of a running process, and is
+/// asked once for each, with every list anew: a process that ended can leave its id to another. Pure: no call to
+/// Windows.
+fn teams_windows(
+    windows: impl IntoIterator<Item = (isize, u32)>,
+    process: &str,
+    mut name_of: impl FnMut(u32) -> Option<String>,
+) -> Vec<isize> {
+    let mut teams: HashMap<u32, bool> = HashMap::new();
+    windows
+        .into_iter()
+        .filter(|&(_, pid)| {
+            *teams.entry(pid).or_insert_with(|| {
+                name_of(pid).is_some_and(|name| same_ignoring_case(&name, process))
+            })
+        })
+        .map(|(window, _)| window)
+        .collect()
+}
+
 impl WindowsPc {
     /// COM has to be there on this thread.
     fn new(process: String) -> Result<Self, Failure> {
@@ -862,14 +883,10 @@ impl Pc for WindowsPc {
     }
 
     fn windows(&mut self) -> Vec<isize> {
-        let mut teams: HashMap<u32, bool> = HashMap::new();
-        let mut windows = desktop_windows();
-        windows.retain(|&window| {
-            *teams.entry(process_id(window)).or_insert_with_key(|&pid| {
-                process_name(pid).is_some_and(|name| same_ignoring_case(&name, &self.process))
-            })
-        });
-        windows
+        let windows = desktop_windows()
+            .into_iter()
+            .map(|window| (window, process_id(window)));
+        teams_windows(windows, &self.process, process_name)
     }
 
     fn title(&mut self, window: isize) -> Result<String, Unread> {
@@ -2170,6 +2187,54 @@ mod tests {
         ] {
             assert_eq!(meeting_title(title), name, "{title:?}");
         }
+    }
+
+    #[test]
+    fn only_the_windows_of_teams_are_looked_at() {
+        // Two processes of Teams, two of other programs, and windows of processes that are gone or unknown.
+        let running = |pid| {
+            let name = match pid {
+                100 | 300 => "ms-teams",
+                200 => "msedge",
+                400 => "ms-teams-updater",
+                _ => return None,
+            };
+            Some(name.to_string())
+        };
+        let windows = [
+            (1, 200),
+            (2, 100),
+            (3, 400),
+            (4, 300),
+            (5, 100),
+            (6, 500),
+            (7, 0),
+        ];
+        // The windows of every process of Teams, in the order they came.
+        assert_eq!(teams_windows(windows, "ms-teams", running), [2, 4, 5]);
+        // Upper and lower case are alike, as for the script's Get-Process.
+        assert_eq!(teams_windows(windows, "MS-Teams", running), [2, 4, 5]);
+        assert_eq!(teams_windows(windows, "msedge", running), [1]);
+        // Without a process of Teams there is none: whatever the windows of the others hold.
+        assert!(teams_windows(windows, "teams", running).is_empty());
+        assert!(teams_windows([(1, 200), (3, 400), (6, 500)], "ms-teams", running).is_empty());
+        assert!(teams_windows([], "ms-teams", running).is_empty());
+    }
+
+    #[test]
+    fn a_process_is_asked_for_its_name_once_with_every_list_of_the_windows() {
+        let windows = [(1, 100), (2, 100), (3, 200), (4, 100)];
+        let mut asked = Vec::new();
+        let teams = teams_windows(windows, "ms-teams", |pid| {
+            asked.push(pid);
+            Some("ms-teams".to_string())
+        });
+        assert_eq!(teams, [1, 2, 3, 4]);
+        assert_eq!(asked, [100, 200]);
+        // A Teams that ended can leave its id to another program: what the id was called at the last look does not
+        // count.
+        let other = |pid| Some(if pid == 100 { "notepad" } else { "ms-teams" }.to_string());
+        assert_eq!(teams_windows(windows, "ms-teams", other), [3]);
     }
 
     #[test]

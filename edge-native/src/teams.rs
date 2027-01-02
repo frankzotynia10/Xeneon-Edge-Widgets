@@ -2393,16 +2393,16 @@ mod tests {
         assert_eq!(lists.0, lists.1);
     }
 
-    /// This PC, but only the windows of one process of Teams' name, and what is said is kept. With a `clock` the time
-    /// is the one it shows, and waiting only moves it on.
-    struct OneProcess {
+    /// This PC, but of the windows of Teams only those of the programs that the test started: Edge can have others.
+    /// What is said is kept. With a `clock` the time is the one it shows, and waiting only moves it on.
+    struct Ours {
         pc: WindowsPc,
-        pid: u32,
+        pids: Vec<u32>,
         said: Vec<String>,
         clock: Option<Duration>,
     }
 
-    impl Pc for OneProcess {
+    impl Pc for Ours {
         type Button = IUIAutomationElement;
 
         fn say(&mut self, line: &str) {
@@ -2419,7 +2419,7 @@ mod tests {
         }
         fn windows(&mut self) -> Vec<isize> {
             let mut windows = self.pc.windows();
-            windows.retain(|&window| process_id(window) == self.pid);
+            windows.retain(|&window| self.pids.contains(&process_id(window)));
             windows
         }
         fn title(&mut self, window: isize) -> Result<String, Unread> {
@@ -2451,7 +2451,7 @@ mod tests {
     /// Passes until the bridge says a line with all of `parts` in it, and hands that line back.
     fn until_said(
         bridge: &mut Bridge<IUIAutomationElement>,
-        pc: &mut OneProcess,
+        pc: &mut Ours,
         parts: &[&str],
     ) -> String {
         let from = Instant::now();
@@ -2475,10 +2475,35 @@ mod tests {
         }
     }
 
+    /// A program that a test started. It is ended when the test is over, also a test that fails, and the profile that
+    /// Edge had is deleted.
+    struct Started {
+        program: std::process::Child,
+        profile: Option<std::path::PathBuf>,
+    }
+
+    impl Drop for Started {
+        fn drop(&mut self) {
+            // It can have ended already.
+            let _ = self.program.kill();
+            let _ = self.program.wait();
+            let Some(profile) = &self.profile else {
+                return;
+            };
+            // Edge's other processes let go of the profile a moment later.
+            for _ in 0..50 {
+                if std::fs::remove_dir_all(profile).is_ok() || !profile.exists() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+
     /// A stand-in for a meeting, and the PC that sees only its windows. Teams shows its meeting with the same engine as
     /// Edge, so a page in Edge with buttons of Teams' ids and names looks the same to UI Automation. It gets a profile
     /// of its own.
-    fn stand_in() -> (std::process::Child, std::path::PathBuf, OneProcess) {
+    fn stand_in() -> (Started, Ours) {
         let edge = [
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -2490,7 +2515,7 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/teams-stand-in.html");
         let profile =
             std::env::temp_dir().join(format!("edge-native-teams-stand-in-{}", std::process::id()));
-        let browser = std::process::Command::new(edge)
+        let program = std::process::Command::new(edge)
             .arg(format!(
                 "--app=file:///{}",
                 page.to_str().unwrap().replace('\\', "/")
@@ -2506,43 +2531,76 @@ mod tests {
             .arg("--force-renderer-accessibility")
             .spawn()
             .unwrap();
+        let browser = Started {
+            program,
+            profile: Some(profile),
+        };
 
         // SAFETY: a plain call.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let pc = OneProcess {
+        let pc = Ours {
             pc: WindowsPc::new("msedge".into()).unwrap(),
-            pid: browser.id(),
+            pids: vec![browser.program.id()],
             said: Vec::new(),
             clock: None,
         };
-        (browser, profile, pc)
+        (browser, pc)
     }
 
-    /// Closes the stand-in and deletes its profile.
-    fn close(mut browser: std::process::Child, profile: &std::path::Path) {
-        browser.kill().unwrap();
-        browser.wait().unwrap();
-        // Edge's other processes let go of the profile a moment later.
-        for _ in 0..50 {
-            if std::fs::remove_dir_all(profile).is_ok() {
-                break;
+    const LOOK_ALIKE: &str = "Look-alike meeting | Microsoft Teams";
+
+    /// A window of another program, PowerShell, that looks like a meeting to UI Automation and is in front of all
+    /// others: testdata/teams-look-alike.ps1. Its title is LOOK_ALIKE until one of its buttons is pressed or a key
+    /// comes to it. The PC sees it like the stand-in's from here on, as far as it is Teams'.
+    fn look_alike(pc: &mut Ours) -> (Started, isize) {
+        use std::os::windows::process::CommandExt;
+
+        let script =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/teams-look-alike.ps1");
+        let program = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(script)
+            // CREATE_NO_WINDOW: it comes without a console.
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .unwrap();
+        let program = Started {
+            program,
+            profile: None,
+        };
+        pc.pids.push(program.program.id());
+        let from = Instant::now();
+        loop {
+            let window = desktop_windows().into_iter().find(|&window| {
+                process_id(window) == program.program.id()
+                    && pc.pc.title(window).as_deref() == Ok(LOOK_ALIKE)
+            });
+            if let Some(window) = window {
+                return (program, window);
             }
-            thread::sleep(Duration::from_millis(100));
+            assert!(
+                from.elapsed() < Duration::from_secs(60),
+                "the look-alike did not come"
+            );
+            thread::sleep(Duration::from_millis(200));
         }
     }
 
     #[test]
-    #[ignore = "opens a window of Microsoft Edge with a stand-in for a meeting, and presses its buttons"]
+    #[ignore = "opens a stand-in for a meeting in Microsoft Edge and a look-alike of it in PowerShell, and presses the stand-in's buttons. Keep off the keyboard and the mouse meanwhile"]
     fn teams_live_a_stand_in_meeting_is_read_and_its_buttons_are_pressed() {
         use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+        // SAFETY: a plain call.
+        let in_front = || unsafe { GetForegroundWindow() }.0 as isize;
 
-        let (browser, profile, mut pc) = stand_in();
+        let (_browser, mut pc) = stand_in();
         let mut bridge = Bridge::start(&mut pc);
         let found = until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Mute mic"]);
+        // With the "&" of its title: the script says "Stand-in QA".
         assert_eq!(
             found,
             meeting_line(
-                "Stand-in meeting | Microsoft Teams",
+                "Stand-in Q&A | Microsoft Teams",
                 &[
                     (MIC.into(), true),
                     (CAM.into(), true),
@@ -2554,34 +2612,103 @@ mod tests {
                 ]
             )
         );
-        // SAFETY: a plain call.
-        let in_front = unsafe { GetForegroundWindow() };
+        let meeting = bridge.window.unwrap();
+
+        // Another program's window comes in front of the meeting, and has the focus. It has a hang-up button and a
+        // microphone of Teams' ids: were it Teams', it would be the meeting from the next look on.
+        let (_other, look_alike) = look_alike(&mut pc);
+        assert_eq!(pc.pc.has_hang_up(look_alike), Ok(true));
+        let first = desktop_windows()
+            .into_iter()
+            .find(|window| [meeting, look_alike].contains(window));
+        assert_eq!(first, Some(look_alike));
+        let from = Instant::now();
+        while in_front() != look_alike {
+            assert!(
+                from.elapsed() < Duration::from_secs(10),
+                "the look-alike did not get the focus: was a key or the mouse used?"
+            );
+            thread::sleep(Duration::from_millis(100));
+        }
+        // The windows are looked through and the meeting is read, a few times over. It is still the stand-in's,
+        // nothing new is said, and the look-alike is still in front: the bridge asks for no focus.
+        for _ in 0..5 {
+            bridge.line(&mut pc, "not a command");
+            bridge.pass(&mut pc);
+        }
+        assert_eq!(bridge.window, Some(meeting));
+        assert!(pc.said.is_empty(), "{:?}", pc.said);
+        assert_eq!(in_front(), look_alike);
 
         // The microphone is a switch to UI Automation, the others are buttons.
         for (line, said) in [
             ("mute", "\"isMuted\":true"),
+            // The stand-in makes its buttons anew at this press: the ones the bridge has are gone, and it finds the
+            // new ones.
             ("video", "\"isVideoOn\":true"),
             ("hand", "\"isHandRaised\":true"),
             ("chat", "\"hasUnreadMessages\":true"),
             ("MUTE", "\"isMuted\":false"),
             ("react like", "\"title\":\"Like sent\""),
             ("react applause", "\"title\":\"Applause sent\""),
-            // A disabled button takes no press.
-            ("share", "couldn\\u0027t press \\u0027share\\u0027"),
+            // A disabled button takes no press, and is not tried as a switch after that.
+            (
+                "share",
+                "couldn\\u0027t press \\u0027share\\u0027: The operation is not allowed on a nonenabled element.\"",
+            ),
             ("react", "command \\u0027react\\u0027 failed"),
         ] {
             bridge.line(&mut pc, line);
             until_said(&mut bridge, &mut pc, &[said]);
         }
-        // SAFETY: a plain call.
+        // What is in front after a press is not the bridge's to say. Here it was the stand-in, from the first press
+        // on, with the script as well: Edge brings its window to the front when something in it is pressed through
+        // UI Automation. Whether Teams does is not known here. No third window came to the front.
+        assert!([look_alike, meeting].contains(&in_front()));
+        // No key came, neither to the look-alike nor to the stand-in, and nothing of the look-alike was pressed:
+        // either would be in the title from then on.
+        let title = |pc: &mut Ours, window| pc.pc.title(window);
         assert_eq!(
-            unsafe { GetForegroundWindow() },
-            in_front,
-            "the focus moved"
+            title(&mut pc, meeting).as_deref(),
+            Ok("Applause sent | Microsoft Teams")
         );
+        assert_eq!(title(&mut pc, look_alike).as_deref(), Ok(LOOK_ALIKE));
+
         bridge.line(&mut pc, "leave");
         until_said(&mut bridge, &mut pc, &[NOT_IN_MEETING]);
-        close(browser, &profile);
+        // It was the stand-in that was left: its title says so a moment later.
+        let from = Instant::now();
+        while title(&mut pc, meeting).as_deref() != Ok("Call ended | Microsoft Teams") {
+            assert!(
+                from.elapsed() < Duration::from_secs(10),
+                "the stand-in was not left"
+            );
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(title(&mut pc, look_alike).as_deref(), Ok(LOOK_ALIKE));
+    }
+
+    #[test]
+    #[ignore = "opens a window of Microsoft Edge with a stand-in for a meeting, and ends that Edge"]
+    fn teams_live_a_meeting_window_that_closes_is_gone_with_the_next_pass() {
+        let (mut browser, mut pc) = stand_in();
+        let mut bridge = Bridge::start(&mut pc);
+        until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Mute mic"]);
+        let window = bridge.window.unwrap();
+        // The clock stands still from here, so it is not time to look through the windows again.
+        pc.clock = Some(pc.pc.now());
+        // The window goes with its Edge, which is ended and not asked to close: after one was asked to, an Edge
+        // without a window was found running with the user's own profile, and stayed.
+        browser.program.kill().unwrap();
+        let from = Instant::now();
+        while pc.pc.title(window) != Err(Unread::Gone) {
+            assert!(
+                from.elapsed() < Duration::from_secs(30),
+                "the window is still there"
+            );
+        }
+        bridge.pass(&mut pc);
+        assert_eq!(pc.said, [NOT_IN_MEETING]);
     }
 
     #[test]
@@ -2591,7 +2718,7 @@ mod tests {
         // Here 20000 passes are 2 hours and 13 minutes of a meeting by the clock, which is moved on by hand: 4000
         // looks through the windows with a search for the hang-up button, and a press every 50 passes, after which
         // the seven buttons are looked for again. Every 100 passes the choices of the reactions are looked for too.
-        let (browser, profile, mut pc) = stand_in();
+        let (_browser, mut pc) = stand_in();
         let mut bridge = Bridge::start(&mut pc);
         until_said(&mut bridge, &mut pc, &["\"inMeeting\":true", "Mute mic"]);
         let window = bridge.window.unwrap();
@@ -2622,6 +2749,5 @@ mod tests {
             weighed[9] < weighed[0] + 1024,
             "its memory grew: {weighed:?} KB"
         );
-        close(browser, &profile);
     }
 }

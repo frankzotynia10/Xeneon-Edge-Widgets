@@ -1,11 +1,11 @@
 <!doctype html>
 <!-- A stand-in for the window of a Microsoft Teams meeting, for a live test of edge-native's Teams bridge
      (src/teams.rs): buttons with the ids and the names that Teams gives its own, which change when they are pressed.
-     Nothing of Teams is in it. -->
+     The "&" in its title is one that the script says nothing of. Nothing of Teams is in it. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Stand-in meeting | Microsoft Teams</title>
+<title>Stand-in Q&amp;A | Microsoft Teams</title>
 </head>
 <body>
 <div id="toolbar">
@@ -25,7 +25,7 @@
   <button aria-label="Laugh">laugh</button>
 </div>
 <script>
-const button = (id) => document.getElementById(id);
+const element = (id) => document.getElementById(id);
 // Pressing a button changes its name to what the next press would do, as in Teams.
 const flips = {
   'chat-button': ['Chat', 'Chat, 1 unread message'],
@@ -33,30 +33,41 @@ const flips = {
   'video-button': ['Turn camera on (Ctrl+Shift+O)', 'Turn camera off (Ctrl+Shift+O)'],
   'microphone-button': ['Mute mic (Ctrl+Shift+M)', 'Unmute mic (Ctrl+Shift+M)'],
 };
-for (const [id, [first, second]] of Object.entries(flips)) {
-  button(id).addEventListener('click', (event) => {
-    const it = event.currentTarget;
+const menu = element('menu');
+// The bridge presses no key. One that comes all the same is in the title from then on.
+let keys = '';
+const title = (text) => { document.title = `${text}${keys} | Microsoft Teams`; };
+document.addEventListener('keydown', () => { keys = ', and a key came'; title('Stand-in Q&A'); });
+// A press is heard by the page, not by the button: the buttons of the toolbar are not the same ones for long.
+document.addEventListener('click', (event) => {
+  const it = event.target.closest('button, [role="menuitem"]');
+  if (!it) return;
+  if (flips[it.id]) {
+    const [first, second] = flips[it.id];
     it.setAttribute('aria-label', it.getAttribute('aria-label') === first ? second : first);
     if (it.hasAttribute('aria-pressed')) it.setAttribute('aria-pressed', String(it.getAttribute('aria-pressed') !== 'true'));
-  });
-}
-// The reactions are there a moment after their menu is asked for, and go when one is pressed.
-const menu = button('menu');
-button('reaction-menu-button').addEventListener('click', () => {
-  if (menu.hidden) setTimeout(() => { menu.hidden = false; }, 250);
-  else menu.hidden = true;
-});
-for (const reaction of menu.children) {
-  reaction.addEventListener('click', () => {
+  }
+  // Teams draws its toolbar again at times. Here that is when the camera is pressed: the buttons are new ones then,
+  // and the old ones are gone.
+  if (it.id === 'video-button') {
+    const toolbar = element('toolbar');
+    toolbar.replaceWith(toolbar.cloneNode(true));
+  }
+  // The reactions are there a moment after their menu is asked for, and go when one is pressed.
+  if (it.id === 'reaction-menu-button') {
+    if (menu.hidden) setTimeout(() => { menu.hidden = false; }, 250);
+    else menu.hidden = true;
+  }
+  if (it.parentElement === menu) {
     menu.hidden = true;
-    document.title = `${reaction.getAttribute('aria-label')} sent | Microsoft Teams`;
-  });
-}
-// The window stays when the call is over, without its buttons.
-button('hangup-button').addEventListener('click', () => {
-  button('toolbar').remove();
-  menu.remove();
-  document.title = 'Call ended | Microsoft Teams';
+    title(`${it.getAttribute('aria-label')} sent`);
+  }
+  // The window stays when the call is over, without its buttons.
+  if (it.id === 'hangup-button') {
+    element('toolbar').remove();
+    menu.remove();
+    title('Call ended');
+  }
 });
 </script>
 </body>
